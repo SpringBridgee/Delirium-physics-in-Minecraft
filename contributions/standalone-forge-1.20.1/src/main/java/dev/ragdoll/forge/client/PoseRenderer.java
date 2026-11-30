@@ -24,7 +24,9 @@ public final class PoseRenderer {
    /** Draws a corpse using the matching vanilla skin layout. Skeletons have no 64x64 jacket layer. */
    public static void draw(PoseSource pose, Entity entity, float tickDelta, boolean skeleton,
                            PoseStack poseStack, VertexConsumer vc, int light, int overlay) {
-      ModelPart[] parts = RagdollModel.parts(skeleton);
+      boolean piglin = entity instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin
+         || entity instanceof dev.ragdoll.forge.entity.RagdollEntity corpse && corpse.piglinSkin();
+      ModelPart[] parts = piglin ? RagdollModel.piglinParts() : RagdollModel.parts(skeleton);
       double ex = Mth.lerp(tickDelta, entity.xOld, entity.getX());
       double ey = Mth.lerp(tickDelta, entity.yOld, entity.getY());
       double ez = Mth.lerp(tickDelta, entity.zOld, entity.getZ());
@@ -38,7 +40,7 @@ public final class PoseRenderer {
          poseStack.mulPose(q);
          poseStack.scale(-1.0F, -1.0F, 1.0F);
          drawPart(parts[p], PIVOTS[p], poseStack, vc, light, overlay);
-         if (p == 0 && !skeleton) {
+         if (p == 0 && !skeleton && !piglin) {
             drawPart(RagdollModel.hat(), PIVOTS[p], poseStack, vc, light, overlay);
          } else if (p == 1 && !skeleton) {
             drawPart(RagdollModel.jacket(), PIVOTS[p], poseStack, vc, light, overlay);
@@ -48,8 +50,9 @@ public final class PoseRenderer {
       }
 
       if (skeleton) LimbMesh.drawSkeleton(pose, tickDelta, ex, ey, ez, poseStack, vc, light, overlay);
+      else if (piglin) LimbMesh.drawPiglin(pose, tickDelta, ex, ey, ez, poseStack, vc, light, overlay);
       else LimbMesh.draw(pose, tickDelta, ex, ey, ez, poseStack, vc, light, overlay);
-      if (!skeleton) LimbMesh.drawSkinOuter(pose, tickDelta, ex, ey, ez, poseStack, vc, light, overlay);
+      if (!skeleton && !piglin) LimbMesh.drawSkinOuter(pose, tickDelta, ex, ey, ez, poseStack, vc, light, overlay);
    }
 
    public static void drawArrows(PoseSource pose, Entity entity, float tickDelta, PoseStack poseStack, MultiBufferSource buffers, int light) {

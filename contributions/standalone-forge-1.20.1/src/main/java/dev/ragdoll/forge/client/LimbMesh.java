@@ -21,6 +21,8 @@ public final class LimbMesh {
       new LimbMesh.Limb(8, 9, new double[]{1.9, 12.0, 0.0}, new double[]{-2.0, 0.0, -2.0}, 0, 16, true, new double[]{1.9, 18.0, 0.0})
    };
    private static final List<LimbMesh.C[]>[] SKELETON = buildAll(0.0, 0.0, true);
+   private static final List<LimbMesh.C[]>[] PIGLIN = buildAll(0.0, 0.0, false, true);
+   private static final List<LimbMesh.C[]>[] PIGLIN_OUTER = buildAll(0.25, 16.0, false, true);
    private static final List<LimbMesh.C[]>[] SKIN = buildAll(0.0);
    private static final List<LimbMesh.C[]>[] SKIN_OUTER = buildAll(0.25, 16.0);
    private static final List<LimbMesh.C[]>[] INNER_ARMOR = buildAll(0.5);
@@ -93,12 +95,22 @@ public final class LimbMesh {
    }
 
    private static List<LimbMesh.C[]>[] buildAll(double dilation, double textureVOffset, boolean skeleton) {
+      return buildAll(dilation, textureVOffset, skeleton, false);
+   }
+
+   private static List<LimbMesh.C[]>[] buildAll(double dilation, double textureVOffset, boolean skeleton, boolean piglin) {
       List<LimbMesh.C[]>[] out = new List[LIMBS.length];
 
       for (int n = 0; n < LIMBS.length; n++) {
          LimbMesh.Limb l = LIMBS[n];
+         double vOffset = textureVOffset;
+         if (piglin && (n == 1 || n == 3)) {
+            boolean outer = textureVOffset != 0;
+            l = new Limb(l.upper, l.lower, l.pivot, l.rel, n == 1 ? (outer ? 48 : 32) : (outer ? 0 : 16), 48, false, l.joint);
+            vOffset = 0;
+         }
          double padding = n >= 2 && dilation > 0.0 ? dilation - 0.1 : dilation;
-         LimbMesh.C[][] f = faces(l, padding, textureVOffset, skeleton);
+         LimbMesh.C[][] f = faces(l, padding, vOffset, skeleton);
          List<LimbMesh.C[]> quads = new ArrayList<>();
          quads.add(f[0]);
          quads.add(f[1]);
@@ -143,6 +155,12 @@ public final class LimbMesh {
    public static void drawSkeleton(PoseSource pose, float tickDelta, double ex, double ey, double ez,
                                    PoseStack matrices, VertexConsumer vc, int light, int overlay) {
       draw(pose, tickDelta, ex, ey, ez, matrices, vc, light, overlay, SKELETON, 0, LIMBS.length, 32, 1, 1, 1);
+   }
+
+   public static void drawPiglin(PoseSource pose, float tickDelta, double ex, double ey, double ez,
+                                  PoseStack matrices, VertexConsumer vc, int light, int overlay) {
+      draw(pose, tickDelta, ex, ey, ez, matrices, vc, light, overlay, PIGLIN, 0, LIMBS.length, 64, 1, 1, 1);
+      draw(pose, tickDelta, ex, ey, ez, matrices, vc, light, overlay, PIGLIN_OUTER, 0, LIMBS.length, 64, 1, 1, 1);
    }
 
    public static void drawSkinOuter(

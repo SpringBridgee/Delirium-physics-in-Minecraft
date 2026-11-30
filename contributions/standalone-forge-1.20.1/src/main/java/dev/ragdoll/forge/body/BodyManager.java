@@ -366,8 +366,15 @@ public final class BodyManager {
    }
 
    private static void discoverHosts(ServerLevel level) {
-      for (EntityType<? extends Mob> type : HostTypes.types()) {
-         for (Mob mob : level.getEntities(type, ex -> ex.isAlive() && isHost(ex) && level.isPositionEntityTicking(ex.blockPosition()) && !ACTIVE.containsKey(ex))) {
+      var supported=HostTypes.types();
+      Map<EntityType<?>,List<Mob>> candidates=new IdentityHashMap<>();
+      for(Mob mob:level.getEntities(EntityTypeTest.forClass(Mob.class),
+         ex->supported.contains(ex.getType()) && ex.isAlive() && !ACTIVE.containsKey(ex) && isHost(ex) && level.isPositionEntityTicking(ex.blockPosition()))) {
+         candidates.computeIfAbsent(mob.getType(),key->new ArrayList<>()).add(mob);
+      }
+      // Discover all supported types in one world traversal, retaining type processing order.
+      for (EntityType<? extends Mob> type : supported) {
+         for (Mob mob : candidates.getOrDefault(type,List.of())) {
             try {
                HostTypes.Profile profile = HostTypes.profile(mob);
                HostEnvironment.Vehicle threat = HostEnvironment.threat(level, mob);
@@ -504,6 +511,11 @@ public final class BodyManager {
             }
 
             boolean bodyContact = b.hasPendingBodyContact() || mob.tickCount < h.playerContactUntil;
+            boolean combat = mob.swinging || mob.isUsingItem() || h.combatPostureUntil>b.ticks;
+            b.setCombatPosture(combat && h.locomotion && mob.isAlive() && mob.hurtTime==0 && mob.onGround()
+               && !mob.isInWater() && !mob.onClimbable() && !bodyContact && !h.burning && !h.bracing
+               && h.air==BodyManager.Air.NONE && !b.fallen() && !b.usingStepSupport() && !b.navigationLanding()
+               && h.handSupport==null && b.phase==NmBody.Phase.ACTIVE);
             if (h.attackSwingUntil != 0 && (b.ticks >= h.attackSwingUntil || h.air != BodyManager.Air.NONE)) {
                h.stopAttackSwing();
             }
@@ -745,6 +757,26 @@ public final class BodyManager {
          h.guidedHipHeight = 0.75;
       }
 
+      var target=h.mob.getTarget();
+      boolean ranged=h.mob.getMainHandItem().getItem() instanceof net.minecraft.world.item.BowItem
+         || h.mob.getMainHandItem().getItem() instanceof net.minecraft.world.item.CrossbowItem
+         || h.mob.getOffhandItem().getItem() instanceof net.minecraft.world.item.BowItem
+         || h.mob.getOffhandItem().getItem() instanceof net.minecraft.world.item.CrossbowItem;
+      if(ranged && target!=null && target.isAlive() && !h.airborneGuidance && !b.navigationLanding()
+         && b.ticks>=h.walkResumeAt && h.mob.onGround() && !h.mob.isInWater() && !h.mob.onClimbable()) {
+         Vec3 travel=movement.multiply(1,0,1);
+         if(travel.lengthSqr()<1e-5) travel=h.mob.getDeltaMovement().multiply(1,0,1);
+         Vec3 facing=target.position().subtract(h.mob.position()).multiply(1,0,1);
+         if(travel.lengthSqr()>1e-5 && facing.lengthSqr()>1e-5) {
+            Vec3 direction=travel.normalize();facing=facing.normalize();
+            alignBodyYaw(h.mob,facing);
+            if(!h.walking) b.resumeWalking();
+            h.walking=true;h.guided=false;
+            b.walk(direction.x,direction.z,Mth.clamp(travel.length()*20,0.2,3.2),facing.x,facing.z);
+            return direction;
+         }
+      }
+
       if (!h.airborneGuidance && !b.navigationLanding() && b.ticks >= h.walkResumeAt && HostEnvironment.walking(h.mob)) {
          Vec3 direction = h.mob.getNavigation().getPath().getNextEntityPos(h.mob).subtract(h.lastFeet).multiply(1.0, 0.0, 1.0).normalize();
          if (direction.horizontalDistanceSqr() > 0.5) {
@@ -755,7 +787,7 @@ public final class BodyManager {
 
             h.walking = true;
             h.guided = false;
-            b.walk(direction.x, direction.z, Mth.clamp(movement.horizontalDistance() * 20.0, 0.75, 2.4));
+            b.walk(direction.x, direction.z, Mth.clamp(movement.horizontalDistance() * 20.0, 0.75, 3.2));
             return direction;
          }
       }
@@ -823,7 +855,14 @@ public final class BodyManager {
                }
 
                if (h.mob.onGround() && motion.horizontalDistanceSqr() > 0.01 && !h.body.fallen()) {
-                  h.body.turnToYaw((float)Math.toDegrees(Math.atan2(-motion.x, motion.z)));
+                  boolean ranged=h.mob.getMainHandItem().getItem() instanceof net.minecraft.world.item.BowItem
+                     || h.mob.getMainHandItem().getItem() instanceof net.minecraft.world.item.CrossbowItem
+                     || h.mob.getOffhandItem().getItem() instanceof net.minecraft.world.item.BowItem
+                     || h.mob.getOffhandItem().getItem() instanceof net.minecraft.world.item.CrossbowItem;
+                  Vec3 facing=ranged && h.mob.getTarget()!=null && h.mob.getTarget().isAlive()
+                     ?h.mob.getTarget().position().subtract(h.mob.position()):motion;
+                  if(facing.horizontalDistanceSqr()>1e-5)
+                     h.body.turnToYaw((float)Math.toDegrees(Math.atan2(-facing.x, facing.z)));
                }
                h.body.followNavigation(HostEnvironment.xyz(target), HostEnvironment.xyz(motion));
             }
@@ -1092,7 +1131,8 @@ public final class BodyManager {
             }
 
             var10.releaseHandSupport();
-            boolean lunge = attacker.onGround() && !b.usingStepSupport();
+            boolean lunge = attacker.onGround() && !b.usingStepSupport()
+               && !(attacker instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin);
             if (lunge) {
                b.resumeWalking();
                b.stopWalking();
@@ -1104,6 +1144,7 @@ public final class BodyManager {
             boolean left = attacker.getMainArm() == HumanoidArm.LEFT && !attacker.getMainHandItem().isEmpty();
             b.attackSwing(HostEnvironment.xyz(point), HostEnvironment.xyz(toward), lunge, left);
             var10.attackSwingUntil = b.ticks + 6;
+            var10.combatPostureUntil=b.ticks+(attacker.getMainHandItem().getItem() instanceof net.minecraft.world.item.AxeItem?14:12);
          } catch (RuntimeException var9) {
             RagdollForge.LOG.error("Could not animate the physical attack for {}", attacker, var9);
             if (var10 != null) {
@@ -1508,6 +1549,7 @@ public final class BodyManager {
       int slowWalkTicks;
       int airTick;
       int braceTick;
+      int combatPostureUntil;
       int vehicleHitTick = -20;
       int walkResumeAt;
       int downSince = -1;
@@ -1561,6 +1603,8 @@ public final class BodyManager {
       }
 
       void react() {
+         this.combatPostureUntil=0;
+         this.body.setCombatPosture(false);
          this.stopAttackSwing();
          this.attackBalanceUntil = 0;
          this.releaseHandSupport();

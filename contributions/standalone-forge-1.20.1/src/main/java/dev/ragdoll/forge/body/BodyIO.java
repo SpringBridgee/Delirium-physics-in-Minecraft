@@ -3,9 +3,10 @@ package dev.ragdoll.forge.body;
 import dev.ragdoll.forge.net.Net;
 import dev.ragdoll.nm.NmBody;
 import dev.ragdoll.physics.Skeleton;
-import dev.ragdoll.pose.M;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -14,6 +15,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class BodyIO {
+   private static final Map<Entity,double[]> SENT=new WeakHashMap<>();
    private BodyIO() {
    }
 
@@ -55,7 +57,10 @@ public final class BodyIO {
    }
 
    public static void sendState(Entity entity, double[] state) {
-      Net.toTracking(entity, new Net.State(entity.getId(), (double[])state.clone()));
+      if(PoseUpdates.identical(SENT.get(entity),state)) return;
+      double[] snapshot=state.clone();
+      Net.toTracking(entity, new Net.State(entity.getId(), snapshot));
+      SENT.put(entity,snapshot);
    }
 
    public static void sendState(int entityId, double[] state, ServerPlayer player) {
@@ -63,27 +68,25 @@ public final class BodyIO {
    }
 
    public static void sendDrop(Entity entity) {
+      SENT.remove(entity);
       Net.toTracking(entity, new Net.Drop(entity.getId()));
    }
 
    public static AABB bounds(double[] state) {
-      double[] mn = new double[]{1.0E18, 1.0E18, 1.0E18};
-      double[] mx = new double[]{-1.0E18, -1.0E18, -1.0E18};
-
+      double minX=1e18,minY=1e18,minZ=1e18,maxX=-1e18,maxY=-1e18,maxZ=-1e18;
       for (int p = 0; p < 10; p++) {
          int o = p * 7;
-         double[] q = new double[]{state[o + 3], state[o + 4], state[o + 5], state[o + 6]};
-
+         double qx=state[o+3],qy=state[o+4],qz=state[o+5],qw=state[o+6];
          for (int c = 0; c < 8; c++) {
-            double[] w = M.add(new double[]{state[o], state[o + 1], state[o + 2]}, M.rot(q, Skeleton.BIND[p][c]));
-
-            for (int i = 0; i < 3; i++) {
-               mn[i] = Math.min(mn[i], w[i]);
-               mx[i] = Math.max(mx[i], w[i]);
-            }
+            double[] v=Skeleton.BIND[p][c];
+            double tx=(qy*v[2]-qz*v[1])*2,ty=(qz*v[0]-qx*v[2])*2,tz=(qx*v[1]-qy*v[0])*2;
+            double x=state[o]+((v[0]+tx*qw)+(qy*tz-qz*ty));
+            double y=state[o+1]+((v[1]+ty*qw)+(qz*tx-qx*tz));
+            double z=state[o+2]+((v[2]+tz*qw)+(qx*ty-qy*tx));
+            minX=Math.min(minX,x);minY=Math.min(minY,y);minZ=Math.min(minZ,z);
+            maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);maxZ=Math.max(maxZ,z);
          }
       }
-
-      return new AABB(mn[0], mn[1], mn[2], mx[0], mx[1], mx[2]);
+      return new AABB(minX,minY,minZ,maxX,maxY,maxZ);
    }
 }

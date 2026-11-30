@@ -85,10 +85,12 @@ public final class M {
    }
 
    public static double[] rot(double[] q, double[] v) {
-      double[] u = new double[]{q[0], q[1], q[2]};
-      double s = q[3];
-      double[] t = mul(cross(u, v), 2.0);
-      return add(add(v, mul(t, s)), cross(u, t));
+      double tx=(q[1]*v[2]-q[2]*v[1])*2.0;
+      double ty=(q[2]*v[0]-q[0]*v[2])*2.0;
+      double tz=(q[0]*v[1]-q[1]*v[0])*2.0;
+      return new double[]{(v[0]+tx*q[3])+(q[1]*tz-q[2]*ty),
+         (v[1]+ty*q[3])+(q[2]*tx-q[0]*tz),
+         (v[2]+tz*q[3])+(q[0]*ty-q[1]*tx)};
    }
 
    public static double[] fromTo(double[] a, double[] b) {

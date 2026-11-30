@@ -51,6 +51,19 @@ class LimbMeshNormalsTest {
    }
 
    @Test
+   void piglinUsesSeparateLeftLimbTextureRegions() {
+      Capture capture = new Capture();
+      LimbMesh.drawPiglin(pose(0), 0, 0, 0, 0, new PoseStack(), capture, 0, 0);
+      boolean leftArm=false, leftLeg=false;
+      for (float[] uv : capture.uvs) {
+         if (uv[1] > 0.75f && uv[0] >= 0.5f) leftArm=true;
+         if (uv[1] > 0.75f && uv[0] >= 0.25f && uv[0] < 0.5f) leftLeg=true;
+         if (uv[0]<0 || uv[0]>1 || uv[1]<0 || uv[1]>1) throw new AssertionError("piglin UV outside texture");
+      }
+      if (!leftArm || !leftLeg) throw new AssertionError("piglin left limbs duplicate right-hand texture");
+   }
+
+   @Test
    void skeletonUsesTwoPixelLimbsAnd32PixelTextureHeight() {
       Capture capture = new Capture();
       LimbMesh.drawSkeleton(pose(0), 0, 0, 0, 0, new PoseStack(), capture, 0, 0);

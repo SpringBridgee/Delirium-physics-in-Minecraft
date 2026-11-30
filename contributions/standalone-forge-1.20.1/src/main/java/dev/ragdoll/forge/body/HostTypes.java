@@ -25,6 +25,11 @@ public final class HostTypes {
          new Profile(-1.4, true),
          mob -> new ResourceLocation("textures/entity/skeleton/skeleton.png")
       );
+      register(EntityType.PIGLIN, new Profile(0.0, true),
+         mob -> new ResourceLocation("textures/entity/piglin/piglin.png"));
+      register(EntityType.PIGLIN_BRUTE, new Profile(0.0, true),
+         mob -> new ResourceLocation("textures/entity/piglin/piglin_brute.png"));
+
    }
 
    private HostTypes() {

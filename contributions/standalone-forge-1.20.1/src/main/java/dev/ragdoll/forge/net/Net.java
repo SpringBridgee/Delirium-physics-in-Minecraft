@@ -18,12 +18,12 @@ import net.minecraftforge.network.NetworkEvent.Context;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class Net {
-   private static final String VERSION = "1";
+   private static final String VERSION = "2";
    public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
       new ResourceLocation("activeragdoll", "main"),
-      () -> "1",
-      v -> v.equals("1") || v.equals(NetworkRegistry.ABSENT.version()) || v.equals(NetworkRegistry.ACCEPTVANILLA),
-      v -> v.equals("1") || v.equals(NetworkRegistry.ABSENT.version()) || v.equals(NetworkRegistry.ACCEPTVANILLA)
+      () -> VERSION,
+      v -> v.equals(VERSION) || v.equals(NetworkRegistry.ABSENT.version()) || v.equals(NetworkRegistry.ACCEPTVANILLA),
+      v -> v.equals(VERSION) || v.equals(NetworkRegistry.ABSENT.version()) || v.equals(NetworkRegistry.ACCEPTVANILLA)
    );
    private static boolean registered;
 
@@ -37,6 +37,7 @@ public final class Net {
          CHANNEL.registerMessage(id++, Net.State.class, Net.State::write, Net.State::read, Net.State::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
          CHANNEL.registerMessage(id++, Net.Drop.class, Net.Drop::write, Net.Drop::read, Net.Drop::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
          CHANNEL.registerMessage(id++, Net.Wounds.class, Net.Wounds::write, Net.Wounds::read, Net.Wounds::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+         CHANNEL.registerMessage(id++, Net.Shot.class, Net.Shot::write, Net.Shot::read, Net.Shot::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
       }
    }
 
@@ -46,6 +47,16 @@ public final class Net {
 
    public static void toPlayer(ServerPlayer p, Object msg) {
       CHANNEL.send(PacketDistributor.PLAYER.with(() -> p), msg);
+   }
+
+   /** Actual server projectile spawn, rather than guessing from cancelled item use. */
+   public record Shot(int id) {
+      void write(FriendlyByteBuf buf) { buf.writeVarInt(id); }
+      static Shot read(FriendlyByteBuf buf) { return new Shot(buf.readVarInt()); }
+      static void handle(Shot msg, Supplier<Context> ctx) {
+         ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientNet.shot(msg.id)));
+         ctx.get().setPacketHandled(true);
+      }
    }
 
    public record Drop(int id) {

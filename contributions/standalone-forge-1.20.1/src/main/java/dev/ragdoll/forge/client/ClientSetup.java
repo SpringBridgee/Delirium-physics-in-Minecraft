@@ -50,6 +50,7 @@ public final class ClientSetup {
       public static void leave(EntityLeaveLevelEvent event) {
          if (event.getLevel().isClientSide()) {
             ClientBodies.remove(event.getEntity().getId());
+            if(event.getEntity() instanceof LivingEntity living) RunPose.remove(living);
          }
       }
 
@@ -57,6 +58,7 @@ public final class ClientSetup {
       public static void loggedOut(LoggingOut event) {
          ClientBodies.clear();
          ClientWounds.clear();
+         CombatPose.clear();
       }
    }
 

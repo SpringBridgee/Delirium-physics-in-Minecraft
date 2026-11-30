@@ -45,6 +45,7 @@ public class RagdollEntity extends Entity implements PoseSource {
    public static final int STATE_FLOATS = 70;
    private static final EntityDataAccessor<Boolean> LEFT_HANDED = SynchedEntityData.defineId(RagdollEntity.class, EntityDataSerializers.BOOLEAN);
    private static final EntityDataAccessor<Boolean> SKELETON_SKIN = SynchedEntityData.defineId(RagdollEntity.class, EntityDataSerializers.BOOLEAN);
+   private static final EntityDataAccessor<Boolean> PIGLIN_SKIN = SynchedEntityData.defineId(RagdollEntity.class, EntityDataSerializers.BOOLEAN);
    private static final EntityDataAccessor<String> SKIN_TEXTURE = SynchedEntityData.defineId(RagdollEntity.class, EntityDataSerializers.STRING);
    private static final Map<EquipmentSlot, EntityDataAccessor<ItemStack>> EQUIPMENT = new EnumMap<>(EquipmentSlot.class);
    private NmBody body;
@@ -94,6 +95,7 @@ public class RagdollEntity extends Entity implements PoseSource {
    public void captureEquipment(LivingEntity host) {
       this.entityData.set(LEFT_HANDED, host.getMainArm() == HumanoidArm.LEFT);
       this.entityData.set(SKELETON_SKIN, host instanceof AbstractSkeleton);
+      this.entityData.set(PIGLIN_SKIN, host instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin);
 
       for (Entry<EquipmentSlot, EntityDataAccessor<ItemStack>> entry : EQUIPMENT.entrySet()) {
          ItemStack stack = host.getItemBySlot(entry.getKey());
@@ -112,6 +114,8 @@ public class RagdollEntity extends Entity implements PoseSource {
       return texture.isEmpty() ? null : ResourceLocation.tryParse(texture);
    }
 
+   public boolean piglinSkin() { return this.entityData.get(PIGLIN_SKIN); }
+
    public boolean skeletonSkin() {
       return this.entityData.get(SKELETON_SKIN);
    }
@@ -127,6 +131,7 @@ public class RagdollEntity extends Entity implements PoseSource {
    protected void defineSynchedData() {
       this.entityData.define(LEFT_HANDED, false);
       this.entityData.define(SKELETON_SKIN, false);
+      this.entityData.define(PIGLIN_SKIN, false);
       this.entityData.define(SKIN_TEXTURE, "");
 
       for (EntityDataAccessor<ItemStack> tracked : EQUIPMENT.values()) {

@@ -26,7 +26,7 @@ final class StairGait {
 
    double[][] advance(NmBody body, V3 feet, V3 forward, double speed, float yaw, DoubleBinaryOperator tread) {
       if (this.swingTo == null && speed > 0.01) {
-         V3 left = new V3(forward.z, 0.0, -forward.x);
+         V3 left = lateral(yaw);
          double stride = M.clamp(speed * 4.3 + 0.1, 0.3, 0.59);
          V3 landing = feet.add(forward.multiply(stride)).add(left.multiply(this.leg == 0 ? FOOT_WIDTH : -FOOT_WIDTH));
          double surface = tread.applyAsDouble(landing.x, landing.z);
@@ -56,7 +56,7 @@ final class StairGait {
          }
       }
 
-      V3 left = new V3(forward.z, 0.0, -forward.x);
+      V3 left = lateral(yaw);
       double offset = this.ankles[0].lerp(this.ankles[1], 0.5).subtract(feet).dotProduct(forward);
       V3 pelvis = feet.add(forward.multiply(M.clamp(offset * 0.55, -0.16, 0.12)));
       double targetY = feet.y + 0.73;
@@ -91,6 +91,11 @@ final class StairGait {
          && Math.abs(this.hips.y - feet.y - 0.73) < 0.1
          && Math.abs(this.ankles[0].y - feet.y - ANKLE_HEIGHT) < 0.05
          && Math.abs(this.ankles[1].y - feet.y - ANKLE_HEIGHT) < 0.05;
+   }
+
+   static V3 lateral(float yaw) {
+      double angle=Math.toRadians(yaw);
+      return new V3(Math.cos(angle),0,Math.sin(angle));
    }
 
    private static V3 bone(NmBody body, double[] frame) {

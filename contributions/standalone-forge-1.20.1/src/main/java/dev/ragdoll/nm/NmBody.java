@@ -218,6 +218,7 @@ public final class NmBody {
    }
 
    public void stepSupport(V3 feet, V3 direction, double speed, float yaw, DoubleBinaryOperator tread) {
+      this.setCombatPosture(false);
       if (this.stairGait == null) {
          this.releaseIdleArms();
          this.stairGait = new StairGait(this, this.bones, direction);
@@ -425,6 +426,12 @@ public final class NmBody {
          this.nm.check(this.L.nm_agent_hold(this.agent, "un", 8.0F, 1.0F, 1.0F), "walking neck support");
          this.nm.check(this.L.nm_agent_follow(this.agent, "un", 1.0F), "walking neck posture");
          this.nm.check(this.L.nm_rig_incoming(this.rig, this.agent, McRig.flatten(target)), "walking posture target");
+      }
+      if(this.combatPosture && this.phase==Phase.ACTIVE && !this.bodyContact && this.stairGait==null && this.landingFrom==null && this.leftGrip==null) {
+         float ramp=(float)M.smoothstep(0,1,Math.min(1,++this.combatPostureTicks/6.0));
+         this.nm.check(this.L.nm_agent_hold(this.agent,"uk",5.0f*ramp,0.9f,0.65f),"support combat spine");
+         this.nm.check(this.L.nm_agent_follow(this.agent,"uk",0.6f*ramp),"guide combat spine");
+         this.nm.check(this.L.nm_rig_incoming(this.rig,this.agent,McRig.flatten(McRig.combatPosture(this.bones))),"combat posture target");
       }
       this.bodyContact = false;
       if (this.phase == NmBody.Phase.GETUP) {
@@ -1056,6 +1063,21 @@ public final class NmBody {
    }
 
    private boolean walkingPosture;
+   private boolean combatPosture;
+   private int combatPostureTicks;
+
+   public void setCombatPosture(boolean enabled) {
+      if (!enabled && this.combatPosture) {
+         this.combatPostureTicks=0;
+         if(this.stairGait==null) {
+            this.nm.check(this.L.nm_agent_hold(this.agent,"uk",0,0,0),"release combat spine support");
+            this.nm.check(this.L.nm_agent_follow(this.agent,"uk",0),"release combat spine target");
+            if(!this.walkingPosture && this.idleArmTicks==0)
+               this.nm.check(this.L.nm_rig_incoming(this.rig,this.agent,null),"clear combat posture target");
+         }
+      }
+      this.combatPosture=enabled;
+   }
    private double walkingSpeed;
    private boolean navigationTurning;
 
@@ -1068,7 +1090,14 @@ public final class NmBody {
    }
 
    public void walk(double dx, double dz, double speed) {
+      this.walk(dx,dz,speed,dx,dz);
+   }
+
+   /** Travel and gaze are independent: ranged AI can backpedal without turning its back. */
+   public void walk(double dx,double dz,double speed,double faceX,double faceZ) {
       double length = Math.hypot(dx, dz);
+      double facingLength=Math.hypot(faceX,faceZ);
+      if(facingLength<1e-6) {faceX=dx;faceZ=dz;facingLength=length;}
       if (length < 1.0E-6) {
          this.stopWalking();
       } else {
@@ -1077,18 +1106,25 @@ public final class NmBody {
             this.nm.check(this.L.nm_agent_set_override(this.agent, "bodyBalance", "useBodyTurn", 0), "use coordinated navigation turning");
          }
          this.walkingPosture = true;
-         double beforeAlignment = navigationAlignment(dx / length, dz / length);
+         faceX/=facingLength;faceZ/=facingLength;
+         double beforeAlignment = navigationAlignment(faceX,faceZ);
          if (beforeAlignment < 0.7) this.navigationTurning = true;
          else if (beforeAlignment > 0.90) this.navigationTurning = false;
-         this.turnWalkingPose(dx / length, dz / length);
+         this.turnWalkingPose(faceX,faceZ);
          // SDK forward is (-sin(camera), cos(camera)) in NM XY; MC (x,z) becomes (x,-z).
-         float heading = (float)Math.atan2(-dx, -dz);
-         double alignment = navigationAlignment(dx / length, dz / length);
+         float heading = (float)Math.atan2(-faceX, -faceZ);
+         double alignment = navigationAlignment(faceX,faceZ);
          double effort = this.navigationTurning ? 0 : M.clamp((alignment - 0.7) / 0.3, 0, 1);
+         double lateral=(-dx*faceZ+dz*faceX)/length;
+         double forward=(dx*faceX+dz*faceZ)/length;
+         // The balance controller cannot safely sprint backwards or sideways.
+         // Preserve direction and gaze while limiting those gaits, not forward running.
+         double gaitLimit=1.6+1.6*Math.max(0,forward)*Math.max(0,forward);
+         speed=Math.min(speed,gaitLimit);
          double targetSpeed = speed * effort;
          this.walkingSpeed += M.clamp(targetSpeed - this.walkingSpeed, -0.16, 0.10);
          speed = this.navigationTurning ? 0 : this.walkingSpeed;
-         this.nm.check(this.L.nm_agent_set_stick(this.agent, effort > 0.05 ? 1 : 0, 0.0F, (float)effort, heading), "walking input");
+         this.nm.check(this.L.nm_agent_set_stick(this.agent, effort > 0.05 ? 1 : 0, (float)(lateral*effort), (float)(forward*effort), heading), "walking input");
          this.nm.check(this.L.nm_agent_get_com(this.agent, null, this.velocity), "walking velocity");
          double x = (speed * dx / length - this.velocity[0]) * 0.12;
          double y = (-speed * dz / length - this.velocity[1]) * 0.12;
@@ -1132,7 +1168,7 @@ public final class NmBody {
                   this.world,
                   "pointArm start=true useLeftArm="
                      + left
-                     + " armStiffness=16 armDamping=0.80 armStraightness=1.05 pointSwingLimit=2.4 target="
+                     + " armStiffness=12 armDamping=0.90 armStraightness=0.85 pointSwingLimit=1.3 target="
                      + aim[0]
                      + ","
                      + aim[1]
@@ -1144,7 +1180,7 @@ public final class NmBody {
       if (lunge) {
          double[] right = new double[]{-direction[2], 0.0, direction[0]};
          double[] point = M.add(this.chestMc(), M.mul(right, left ? -0.14 : 0.14));
-         double[] impulse = M.mul(direction, this.imp(58.0));
+         double[] impulse = M.mul(direction, this.imp(10.0));
          this.nm.check(this.L.nm_agent_apply_push(this.agent, f(this.toNm(point)), f(this.dirToNm(impulse))), "shift weight into the strike");
       }
    }

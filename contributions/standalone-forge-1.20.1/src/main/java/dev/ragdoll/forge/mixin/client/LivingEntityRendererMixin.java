@@ -28,15 +28,17 @@ public abstract class LivingEntityRendererMixin {
    ) {
       ClientBodies.Pose pose = ClientBodies.get(entity.getId());
       if (pose != null) {
+         dev.ragdoll.entity.PoseSource runningPose = dev.ragdoll.forge.client.RunPose.apply(pose, entity, partialTick);
+         dev.ragdoll.entity.PoseSource renderedPose = dev.ragdoll.forge.client.CombatPose.apply(runningPose, entity, partialTick);
          ci.cancel();
          if (!entity.isInvisible()) {
             LivingEntityRenderer<LivingEntity, ?> self = (LivingEntityRenderer<LivingEntity, ?>)(Object)this;
             ResourceLocation texture = self.getTextureLocation(entity);
             VertexConsumer vc = buffers.getBuffer(RenderType.entityCutoutNoCull(texture));
             int overlay = LivingEntityRenderer.getOverlayCoords(entity, 0.0F);
-            PoseRenderer.draw(pose, entity, partialTick, entity instanceof AbstractSkeleton, poseStack, vc, light, overlay);
-            EquipmentRenderer.draw(pose, entity, partialTick, poseStack, buffers, light);
-            PoseRenderer.drawArrows(pose, entity, partialTick, poseStack, buffers, light);
+            PoseRenderer.draw(renderedPose, entity, partialTick, entity instanceof AbstractSkeleton, poseStack, vc, light, overlay);
+            EquipmentRenderer.draw(renderedPose, entity, partialTick, poseStack, buffers, light);
+            PoseRenderer.drawArrows(renderedPose, entity, partialTick, poseStack, buffers, light);
          }
       }
    }

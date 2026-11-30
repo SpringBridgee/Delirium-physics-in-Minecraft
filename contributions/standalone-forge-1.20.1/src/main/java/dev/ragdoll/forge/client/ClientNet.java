@@ -19,6 +19,11 @@ public final class ClientNet {
       }
    }
 
+   public static void shot(int id) {
+      Minecraft mc=Minecraft.getInstance();
+      if(mc.level!=null && mc.level.getEntity(id) instanceof net.minecraft.world.entity.LivingEntity living) CombatPose.shot(living);
+   }
+
    public static void drop(int id) {
       ClientBodies.remove(id);
    }

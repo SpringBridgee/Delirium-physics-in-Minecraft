@@ -76,6 +76,21 @@ public final class McRig {
    private McRig() {
    }
 
+   /** Spring target only: keep feet/pelvis physical and retain the current head aim. */
+   static double[][] combatPosture(double[][] physical) {
+      double[][] target=restingArms(physical);
+      double[] forward=M.rot(new double[]{physical[SPINE2][3],physical[SPINE2][4],physical[SPINE2][5],physical[SPINE2][6]},new double[]{0,-1,0});
+      double yaw=Math.atan2(forward[0],-forward[1]);
+      double[] rotation=M.qMul(M.qAxisAngle(new double[]{0,0,1},yaw),M.qAxisAngle(new double[]{1,0,0},Math.toRadians(6)));
+      double[] hips={physical[HIPS][0],physical[HIPS][1],physical[HIPS][2]};
+      for(int bone=SPINE;bone<=HEAD_B;bone++) {
+         double[] position=M.add(hips,M.rot(rotation,M.sub(BIND[bone],BIND[HIPS])));
+         double[] q=bone<=SPINE2?rotation:new double[]{physical[bone][3],physical[bone][4],physical[bone][5],physical[bone][6]};
+         target[bone]=new double[]{position[0],position[1],position[2],q[0],q[1],q[2],q[3]};
+      }
+      return target;
+   }
+
    public static double[] modelToNm(double[] m) {
       return new double[]{m[0] / 16.0, m[2] / 16.0, (24.0 - m[1]) / 16.0};
    }

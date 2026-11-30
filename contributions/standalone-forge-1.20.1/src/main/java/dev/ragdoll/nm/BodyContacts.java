@@ -16,6 +16,17 @@ public final class BodyContacts {
    private BodyContacts() {
    }
 
+   static Bounds sweptBounds(Part[] parts) {
+      double minX=Double.POSITIVE_INFINITY,minY=minX,minZ=minX;
+      double maxX=Double.NEGATIVE_INFINITY,maxY=maxX,maxZ=maxX;
+      for(Part part:parts) {
+         Bounds b=part.bounds;
+         minX=Math.min(minX,b.minX);minY=Math.min(minY,b.minY);minZ=Math.min(minZ,b.minZ);
+         maxX=Math.max(maxX,b.maxX);maxY=Math.max(maxY,b.maxY);maxZ=Math.max(maxZ,b.maxZ);
+      }
+      return new Bounds(minX,minY,minZ,maxX,maxY,maxZ);
+   }
+
    public static void resolve(List<NmBody> bodies) {
       if (bodies.size() >= 2) {
          List<BodyContacts.Snapshot> snapshots = new ArrayList<>(bodies.size());
@@ -48,6 +59,9 @@ public final class BodyContacts {
    private static void resolvePair(BodyContacts.Snapshot a, BodyContacts.Snapshot b) {
       BodyContacts.Part[] partsA = a.parts();
       BodyContacts.Part[] partsB = b.parts();
+      // The hip box is intentionally generous. Reject gaps between the actual
+      // swept limb bounds before effective-mass queries and all limb pair tests.
+      if (!a.partBounds.intersects(b.partBounds)) return;
       V3 separation = a.hips.subtract(b.hips);
       double inverseMassA = a.body.inverseContactMass();
       double inverseMassB = b.body.inverseContactMass();
@@ -199,6 +213,7 @@ public final class BodyContacts {
       final V3 hips;
       final Bounds bounds;
       private BodyContacts.Part[] parts;
+      private Bounds partBounds;
 
       Snapshot(NmBody body) {
          this.body = body;
@@ -210,6 +225,7 @@ public final class BodyContacts {
       BodyContacts.Part[] parts() {
          if (this.parts == null) {
             this.parts = this.body.contactParts();
+            this.partBounds=this.parts.length==0?this.bounds:sweptBounds(this.parts);
          }
 
          return this.parts;

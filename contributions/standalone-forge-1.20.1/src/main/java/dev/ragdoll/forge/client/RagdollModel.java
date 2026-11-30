@@ -90,6 +90,15 @@ public final class RagdollModel {
       return skeletonParts;
    }
 
+   private static ModelPart[] piglinParts;
+   public static ModelPart[] piglinParts() {
+      if (piglinParts == null) {
+         ModelPart root = LayerDefinition.create(net.minecraft.client.model.PiglinModel.createMesh(CubeDeformation.NONE), 64, 64).bakeRoot();
+         piglinParts = new ModelPart[]{root.getChild("head"), root.getChild("body")};
+      }
+      return piglinParts;
+   }
+
    public static ModelPart[] parts() {
       if (parts == null) {
          ModelPart root = Minecraft.getInstance().getEntityModels().bakeLayer(LAYER);
