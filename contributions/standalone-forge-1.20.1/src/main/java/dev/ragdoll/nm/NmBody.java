@@ -920,7 +920,8 @@ public final class NmBody {
       double[] goal = {dx, -dz, 0};
       double angle = Math.atan2(forward[0] * goal[1] - forward[1] * goal[0], forward[0] * goal[0] + forward[1] * goal[1]);
       if (Math.abs(angle) < 0.015) return;
-      double[] rotation = McRig.qz(M.clamp(angle, -0.11, 0.11));
+      double turnLimit = this.navigationTurning ? 0.16 : 0.08;
+      double[] rotation = McRig.qz(M.clamp(angle, -turnLimit, turnLimit));
       double[] centre = Arrays.copyOf(root, 3);
       float[] comVelocity = new float[3];
       this.nm.check(this.L.nm_agent_get_com(this.agent, null, comVelocity), "turning centre of mass velocity");
@@ -1056,6 +1057,15 @@ public final class NmBody {
 
    private boolean walkingPosture;
    private double walkingSpeed;
+   private boolean navigationTurning;
+
+   /** A deliberate turn is not a stalled walk: the host must wait for the feet to turn. */
+   public boolean navigationTurning() { return this.navigationTurning; }
+
+   private double navigationAlignment(double dx, double dz) {
+      double[] forward = M.rot(Arrays.copyOfRange(this.bones[McRig.SPINE1], 3, 7), new double[]{0, -1, 0});
+      return (forward[0] * dx - forward[1] * dz) / Math.max(1.0E-6, Math.hypot(forward[0], forward[1]));
+   }
 
    public void walk(double dx, double dz, double speed) {
       double length = Math.hypot(dx, dz);
@@ -1067,16 +1077,17 @@ public final class NmBody {
             this.nm.check(this.L.nm_agent_set_override(this.agent, "bodyBalance", "useBodyTurn", 0), "use coordinated navigation turning");
          }
          this.walkingPosture = true;
+         double beforeAlignment = navigationAlignment(dx / length, dz / length);
+         if (beforeAlignment < 0.7) this.navigationTurning = true;
+         else if (beforeAlignment > 0.90) this.navigationTurning = false;
          this.turnWalkingPose(dx / length, dz / length);
          // SDK forward is (-sin(camera), cos(camera)) in NM XY; MC (x,z) becomes (x,-z).
          float heading = (float)Math.atan2(-dx, -dz);
-         double[] hip = this.bones[0];
-         double[] forward = M.rot(new double[]{hip[3], hip[4], hip[5], hip[6]}, new double[]{0.0, -1.0, 0.0});
-         double alignment = (forward[0] * dx - forward[1] * dz) / length;
-         double effort = M.clamp((alignment - 0.2) / 0.8, 0.0, 1.0);
+         double alignment = navigationAlignment(dx / length, dz / length);
+         double effort = this.navigationTurning ? 0 : M.clamp((alignment - 0.7) / 0.3, 0, 1);
          double targetSpeed = speed * effort;
          this.walkingSpeed += M.clamp(targetSpeed - this.walkingSpeed, -0.16, 0.10);
-         speed = this.walkingSpeed;
+         speed = this.navigationTurning ? 0 : this.walkingSpeed;
          this.nm.check(this.L.nm_agent_set_stick(this.agent, effort > 0.05 ? 1 : 0, 0.0F, (float)effort, heading), "walking input");
          this.nm.check(this.L.nm_agent_get_com(this.agent, null, this.velocity), "walking velocity");
          double x = (speed * dx / length - this.velocity[0]) * 0.12;
@@ -1088,6 +1099,7 @@ public final class NmBody {
 
    public void stopWalking() {
       this.walkingSpeed = 0;
+      this.navigationTurning = false;
       if (this.walkingPosture) {
          this.walkingPosture = false;
          this.nm.check(this.L.nm_agent_set_override(this.agent, "bodyBalance", "useBodyTurn", 1), "restore reactive balance turning");

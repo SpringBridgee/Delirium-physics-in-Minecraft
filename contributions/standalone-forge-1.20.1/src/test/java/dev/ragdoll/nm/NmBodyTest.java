@@ -45,6 +45,38 @@ class NmBodyTest {
     }
 
     @Test
+    void acquiringTargetBehindWhileMovingDoesNotFall() {
+        for (double initialYaw : new double[]{0, 90, 180, -90}) {
+            NmBody b = stand(initialYaw);
+            try {
+                b.addFloor(64);
+                run(b, 30, 0);
+                b.startWalking();
+                double r = Math.toRadians(initialYaw);
+                double dx = -Math.sin(r), dz = Math.cos(r);
+                for (int i=0; i<100; i++) {
+                    double sign = i < 25 ? 1 : -1;
+                    b.walk(sign*dx, sign*dz, 2.4);
+                    b.tick(false);
+                    if (b.fallen() || b.headMc()[1]-b.hipsMc()[1] < 0.4)
+                        throw new AssertionError("rear target toppled yaw="+initialYaw+" step="+i+" "+line(b));
+                }
+                if (b.navigationTurning()) {
+                    double[] state=b.renderState();
+                    throw new AssertionError("rear target turn never completed yaw="+initialYaw+" chest="+Arrays.toString(M.rot(Arrays.copyOfRange(state,10,14),new double[]{0,0,-1}))+" "+line(b));
+                }
+                double alignment = 0;
+                for (int part : new int[]{Skeleton.HEAD, Skeleton.BODY}) {
+                    double[] state = b.renderState();
+                    double[] forward = M.rot(Arrays.copyOfRange(state, part*7+3, part*7+7), new double[]{0,0,-1});
+                    alignment = (-dx*forward[0]-dz*forward[2])/Math.hypot(forward[0],forward[2]);
+                    if (alignment < 0.9) throw new AssertionError("rear target facing was lost: " + alignment);
+                }
+            } finally { b.destroy(); }
+        }
+    }
+
+    @Test
     void briskWalkingAndRepeatedCornersRemainUpright() {
         NmBody b = stand(0);
         try {

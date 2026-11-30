@@ -800,7 +800,9 @@ public final class BodyManager {
       } else {
          if (h.walking) {
             double progress = next.subtract(h.lastFeet).dot(walkingDirection);
-            h.slowWalkTicks = progress < 0.02 ? h.slowWalkTicks + 1 : 0;
+            // A 180-degree turn takes longer than the old 12-tick stall timeout.
+            // Keep the physical controller active instead of switching to translated navigation mid-turn.
+            h.slowWalkTicks = h.body.navigationTurning() ? 0 : progress < 0.02 ? h.slowWalkTicks + 1 : 0;
             if (!h.body.fallen() && h.slowWalkTicks <= 12 && HostEnvironment.safeWalk(level, h.mob, next)) {
                h.mob.setPos(next.x, next.y, next.z);
                return;
