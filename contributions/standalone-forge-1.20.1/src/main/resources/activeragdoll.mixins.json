@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.ragdoll.forge.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "activeragdoll.refmap.json",
+  "mixins": ["ArrowAccessor", "VehicleMountMixin", "HostFallMixin", "HostRecoveryAiMixin", "HostDamageMixin",
+             "LivingDeathMixin", "BodyPushMixin", "EntityStepAccessor", "MobStepMixin", "IronGolemAttackMixin", "MobMeleeAttackMixin"],
+  "client": ["client.LivingEntityRendererMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

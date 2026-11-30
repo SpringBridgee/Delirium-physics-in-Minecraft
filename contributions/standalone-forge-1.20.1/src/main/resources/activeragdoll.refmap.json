@@ -1,0 +1,88 @@
+{
+  "mappings": {
+    "dev/ragdoll/forge/mixin/IronGolemAttackMixin": {
+      "Lnet/minecraft/world/entity/Entity;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V": "Lnet/minecraft/world/entity/Entity;m_20256_(Lnet/minecraft/world/phys/Vec3;)V",
+      "doHurtTarget": "Lnet/minecraft/world/entity/animal/IronGolem;m_7327_(Lnet/minecraft/world/entity/Entity;)Z"
+    },
+    "dev/ragdoll/forge/mixin/EntityStepAccessor": {
+      "collide": "m_20272_(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"
+    },
+    "dev/ragdoll/forge/mixin/LivingDeathMixin": {
+      "die": "Lnet/minecraft/world/entity/LivingEntity;m_6667_(Lnet/minecraft/world/damagesource/DamageSource;)V"
+    },
+    "dev/ragdoll/forge/mixin/MobStepMixin": {
+      "Lnet/minecraft/world/entity/ai/control/JumpControl;jump()V": "Lnet/minecraft/world/entity/ai/control/JumpControl;m_24901_()V",
+      "Lnet/minecraft/world/entity/Mob;blockPosition()Lnet/minecraft/core/BlockPos;": "Lnet/minecraft/world/entity/Mob;m_20183_()Lnet/minecraft/core/BlockPos;",
+      "tick": "Lnet/minecraft/world/entity/ai/control/MoveControl;m_8126_()V"
+    },
+    "dev/ragdoll/forge/mixin/HostFallMixin": {
+      "move": "Lnet/minecraft/world/entity/Entity;m_6478_(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V"
+    },
+    "dev/ragdoll/forge/mixin/BodyPushMixin": {
+      "push(Lnet/minecraft/world/entity/Entity;)V": "Lnet/minecraft/world/entity/Entity;m_7334_(Lnet/minecraft/world/entity/Entity;)V"
+    },
+    "dev/ragdoll/forge/mixin/MobMeleeAttackMixin": {
+      "doHurtTarget": "Lnet/minecraft/world/entity/Mob;m_7327_(Lnet/minecraft/world/entity/Entity;)Z"
+    },
+    "dev/ragdoll/forge/mixin/HostRecoveryAiMixin": {
+      "serverAiStep": "Lnet/minecraft/world/entity/Mob;m_6140_()V"
+    },
+    "dev/ragdoll/forge/mixin/ArrowAccessor": {
+      "inGround": "f_36703_:Z"
+    },
+    "dev/ragdoll/forge/mixin/client/LivingEntityRendererMixin": {
+      "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V": "Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;m_7392_(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"
+    },
+    "dev/ragdoll/forge/mixin/HostDamageMixin": {
+      "actuallyHurt": "Lnet/minecraft/world/entity/LivingEntity;m_6475_(Lnet/minecraft/world/damagesource/DamageSource;F)V",
+      "Lnet/minecraft/world/entity/LivingEntity;setHealth(F)V": "Lnet/minecraft/world/entity/LivingEntity;m_21153_(F)V"
+    },
+    "dev/ragdoll/forge/mixin/VehicleMountMixin": {
+      "startRiding(Lnet/minecraft/world/entity/Entity;Z)Z": "Lnet/minecraft/world/entity/Entity;m_7998_(Lnet/minecraft/world/entity/Entity;Z)Z"
+    }
+  },
+  "data": {
+    "searge": {
+      "dev/ragdoll/forge/mixin/IronGolemAttackMixin": {
+        "Lnet/minecraft/world/entity/Entity;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V": "Lnet/minecraft/world/entity/Entity;m_20256_(Lnet/minecraft/world/phys/Vec3;)V",
+        "doHurtTarget": "Lnet/minecraft/world/entity/animal/IronGolem;m_7327_(Lnet/minecraft/world/entity/Entity;)Z"
+      },
+      "dev/ragdoll/forge/mixin/EntityStepAccessor": {
+        "collide": "m_20272_(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"
+      },
+      "dev/ragdoll/forge/mixin/LivingDeathMixin": {
+        "die": "Lnet/minecraft/world/entity/LivingEntity;m_6667_(Lnet/minecraft/world/damagesource/DamageSource;)V"
+      },
+      "dev/ragdoll/forge/mixin/MobStepMixin": {
+        "Lnet/minecraft/world/entity/ai/control/JumpControl;jump()V": "Lnet/minecraft/world/entity/ai/control/JumpControl;m_24901_()V",
+        "Lnet/minecraft/world/entity/Mob;blockPosition()Lnet/minecraft/core/BlockPos;": "Lnet/minecraft/world/entity/Mob;m_20183_()Lnet/minecraft/core/BlockPos;",
+        "tick": "Lnet/minecraft/world/entity/ai/control/MoveControl;m_8126_()V"
+      },
+      "dev/ragdoll/forge/mixin/HostFallMixin": {
+        "move": "Lnet/minecraft/world/entity/Entity;m_6478_(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V"
+      },
+      "dev/ragdoll/forge/mixin/BodyPushMixin": {
+        "push(Lnet/minecraft/world/entity/Entity;)V": "Lnet/minecraft/world/entity/Entity;m_7334_(Lnet/minecraft/world/entity/Entity;)V"
+      },
+      "dev/ragdoll/forge/mixin/MobMeleeAttackMixin": {
+        "doHurtTarget": "Lnet/minecraft/world/entity/Mob;m_7327_(Lnet/minecraft/world/entity/Entity;)Z"
+      },
+      "dev/ragdoll/forge/mixin/HostRecoveryAiMixin": {
+        "serverAiStep": "Lnet/minecraft/world/entity/Mob;m_6140_()V"
+      },
+      "dev/ragdoll/forge/mixin/ArrowAccessor": {
+        "inGround": "f_36703_:Z"
+      },
+      "dev/ragdoll/forge/mixin/client/LivingEntityRendererMixin": {
+        "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V": "Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;m_7392_(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"
+      },
+      "dev/ragdoll/forge/mixin/HostDamageMixin": {
+        "actuallyHurt": "Lnet/minecraft/world/entity/LivingEntity;m_6475_(Lnet/minecraft/world/damagesource/DamageSource;F)V",
+        "Lnet/minecraft/world/entity/LivingEntity;setHealth(F)V": "Lnet/minecraft/world/entity/LivingEntity;m_21153_(F)V"
+      },
+      "dev/ragdoll/forge/mixin/VehicleMountMixin": {
+        "startRiding(Lnet/minecraft/world/entity/Entity;Z)Z": "Lnet/minecraft/world/entity/Entity;m_7998_(Lnet/minecraft/world/entity/Entity;Z)Z"
+      }
+    }
+  }
+}

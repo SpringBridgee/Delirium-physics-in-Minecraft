@@ -1,0 +1,35 @@
+modLoader = "javafml"
+loaderVersion = "[47,)"
+license = "GPL-3.0-only"
+issueTrackerURL = "https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/issues"
+
+[[mods]]
+modId = "activeragdoll"
+version = "0.2.1"
+displayName = "Active Ragdoll"
+authors = "SpringBridgee"
+description = '''
+Active ragdolls for Minecraft humanoids, driven by Delirium Physics (a port of GTA IV's Euphoria; needs your own GTA IV, see config/activeragdoll).
+With Timeless and Classics Zero (TACZ), gun hits get GTA IV's own weapon reactions.
+'''
+
+[[dependencies.activeragdoll]]
+modId = "forge"
+mandatory = true
+versionRange = "[47,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.activeragdoll]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[1.20.1,1.20.2)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.activeragdoll]]
+modId = "tacz"
+mandatory = false
+versionRange = "[1.0,)"
+ordering = "AFTER"
+side = "BOTH"

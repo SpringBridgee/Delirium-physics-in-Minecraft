@@ -1,0 +1,56 @@
+plugins {
+    id 'net.minecraftforge.gradle' version '6.0.54'
+}
+
+version = '0.2.1'
+group = 'dev.ragdoll'
+base { archivesName = 'active-ragdoll-forge' }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: 'official', version: '1.20.1'
+    runs {
+        client { workingDirectory project.file('run'); mods { activeragdoll { source sourceSets.main } } }
+        server { workingDirectory project.file('run'); args '--nogui'; mods { activeragdoll { source sourceSets.main } } }
+    }
+}
+
+repositories { mavenCentral() }
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.20.1-47.4.10'
+    compileOnly 'net.java.dev.jna:jna:5.12.1'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'net.java.dev.jna:jna:5.12.1'
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+test {
+    useJUnitPlatform()
+    environment 'ACTIVERAGDOLL_CONFIG', file('run/config/activeragdoll').absolutePath
+}
+
+jar { manifest { attributes(['MixinConfigs': 'activeragdoll.mixins.json']) } }
+
+// Minecraft outside the development environment uses SRG names. Never leave
+// the ordinary jar/build entry points producing a development-mapped mod.
+tasks.named('jar').configure { finalizedBy 'reobfJar' }
+tasks.configureEach { task ->
+    if (task.name != 'reobfJar') return
+    doLast {
+        def artifact = tasks.named('jar').get().archiveFile.get().asFile
+        new java.util.zip.ZipFile(artifact).withCloseable { archive ->
+            def entry = archive.getEntry('dev/ragdoll/forge/RagdollForge.class')
+            if (entry == null) throw new GradleException('Missing mod entry point in production jar')
+            def constants = archive.getInputStream(entry).withCloseable {
+                new String(it.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1)
+            }
+            if (!constants.contains('m_20704_')) {
+                throw new GradleException('Production jar was not remapped: EntityType.Builder.of still uses development names')
+            }
+        }
+    }
+}

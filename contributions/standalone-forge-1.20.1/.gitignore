@@ -1,0 +1,8 @@
+/.gradle/
+/build/
+/run/
+/.idea/
+*.iml
+# Personal GTA IV exports and native library must stay local.
+/src/main/resources/private-config/
+/private-config/
