@@ -15,7 +15,8 @@ abstract class ArrowPredictionMixin {
     private void activeragdoll$deferBodyHit(Entity target, CallbackInfoReturnable<Boolean> cir) {
         // The server sweeps the physical parts. Predicting a hit on the old box makes vanilla
         // call hurt() on the client, where it returns false and reverses the arrow.
-        if (target instanceof RagdollEntity || ClientBodies.get(target.getId()) != null) {
+        if (((AbstractArrow) (Object) this).level().isClientSide
+                && (target instanceof RagdollEntity || ClientBodies.get(target.getId()) != null)) {
             cir.setReturnValue(false);
         }
     }

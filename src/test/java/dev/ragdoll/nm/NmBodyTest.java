@@ -4,6 +4,8 @@ import dev.ragdoll.physics.BipedSize;
 import dev.ragdoll.physics.Skeleton;
 import dev.ragdoll.pose.M;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -866,6 +868,43 @@ class NmBodyTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(doubles = {90, -90, 180})
+    void forwardWalkingTurnsBeforeFollowingAChangedRoute(double turn) {
+        for (double yaw : new double[]{0, 90, 180, -90}) {
+            NmBody body = stand(yaw);
+            try {
+                run(body, 20, 0);
+                body.startWalking();
+                double dx = -Math.sin(Math.toRadians(yaw)), dz = Math.cos(Math.toRadians(yaw));
+                for (int tick = 0; tick < 20; tick++) {
+                    body.walkForward(dx, dz, 1.7);
+                    body.tick(false);
+                }
+                double nextYaw = Math.toRadians(yaw + turn);
+                double nextX = -Math.sin(nextYaw), nextZ = Math.cos(nextYaw);
+                double[] startTurn = body.hipsMc();
+                boolean turned = false;
+                for (int tick = 0; tick < 100; tick++) {
+                    body.walkForward(nextX, nextZ, 1.7);
+                    body.tick(false);
+                    if (body.fallen()) throw new AssertionError("fell on a changed route at yaw " + yaw + ": " + line(body));
+                    double[] current = body.hipsMc();
+                    double progress = (current[0] - startTurn[0]) * nextX + (current[2] - startTurn[2]) * nextZ;
+                    double error = facingDeg(body, nextX, nextZ);
+                    turned |= error < 30;
+                    if (!turned && progress > 0.4) {
+                        throw new AssertionError("walked " + progress + " blocks before turning at yaw " + yaw + ", " + error + " degrees off");
+                    }
+                    if (turned && progress > 0.75) break;
+                    if (tick == 99) throw new AssertionError("did not turn and follow the changed route at yaw " + yaw
+                            + ": " + error + " degrees off, progress " + progress);
+                }
+            } finally {
+                body.destroy();
+            }
+        }
+    }
     /** How far a hand sits outward of its shoulder, in the chest frame (negative: in towards the body). */
     @Test
     void aimsABowWithBothHandsAndKeepsStanding() {

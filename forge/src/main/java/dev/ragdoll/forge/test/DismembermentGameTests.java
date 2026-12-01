@@ -171,6 +171,33 @@ public final class DismembermentGameTests {
         return true;
     }
 
+    @GameTest(template = "empty5x5", batch = SETTINGS_BATCH, timeoutTicks = 60)
+    public static void failedRestorePreservesTheCorpseSnapshot(GameTestHelper helper) {
+        if (skipWithoutSdk(helper)) return;
+        var zombie = RagdollGameTests.zombieOnFloor(helper);
+        zombie.kill();
+        RagdollEntity corpse = corpse(helper, zombie.getUUID());
+        helper.assertTrue(corpse != null, "zombie left no corpse");
+        CompoundTag saved = new CompoundTag();
+        helper.assertTrue(corpse.save(saved), "corpse did not save");
+        corpse.discard();
+        var unresolved = new net.minecraft.nbt.ListTag();
+        unresolved.add(net.minecraft.nbt.DoubleTag.valueOf(1));
+        saved.put("BodyState", unresolved);
+        var restored = (RagdollEntity) EntityType.loadEntityRecursive(saved, helper.getLevel(), entity -> entity);
+        helper.assertTrue(restored != null, "saved corpse did not load");
+        helper.getLevel().addFreshEntity(restored);
+
+        helper.runAfterDelay(6, () -> {
+            CompoundTag later = new CompoundTag();
+            helper.assertTrue(restored.save(later), "failed native restore discarded the corpse");
+            helper.assertTrue(unresolved.equals(later.get("BodyState")), "failed native restore lost the snapshot");
+            helper.assertTrue(saved.getInt("CorpseAge") == later.getInt("CorpseAge"), "pending corpse aged");
+            restored.discard();
+            helper.succeed();
+        });
+    }
+
     private static int mask(Entity entity) {
         return entity.getPersistentData().getInt(Dismemberment.KEY);
     }

@@ -21,9 +21,11 @@ class BundledConfigTest {
             String hash=BundledConfig.sha256(old);
             Files.writeString(jar.resolve("private-config/native-upgrades.txt"),"delirium_physics.dll "+hash+" "+BundledConfig.sha256(replacement));
             Path dll=config.resolve("delirium_physics.dll");Files.write(dll,old);
+            Path backup = config.resolve("delirium_physics.dll." + hash + ".bak");
+            Files.writeString(backup, "interrupted backup");
             org.junit.jupiter.api.Assertions.assertEquals(List.of("delirium_physics.dll"),BundledConfig.restore(config,loader(jar)));
             org.junit.jupiter.api.Assertions.assertArrayEquals(replacement,Files.readAllBytes(dll));
-            org.junit.jupiter.api.Assertions.assertArrayEquals(old,Files.readAllBytes(config.resolve("delirium_physics.dll."+hash+".bak")));
+            org.junit.jupiter.api.Assertions.assertArrayEquals(old,Files.readAllBytes(backup));
             org.junit.jupiter.api.Assertions.assertTrue(BundledConfig.restore(config,loader(jar)).isEmpty());
             Files.writeString(dll,"custom native");
             org.junit.jupiter.api.Assertions.assertTrue(BundledConfig.restore(config,loader(jar)).isEmpty());

@@ -90,11 +90,14 @@ final class HostEnvironment {
 
     /** The level-ground case where physics can drive the root position. */
     static boolean walking(Mob mob) {
+        return mob.getDeltaMovement().horizontalDistanceSqr() >= 0.0004 && walkablePath(mob);
+    }
+
+    static boolean walkablePath(Mob mob) {
         if (!mob.onGround() || mob.isInWater() || mob.isInLava() || mob.onClimbable()
                 || mob.isNoAi() || mob.getDeltaMovement().y > 0.10) return false;
         Path path = mob.getNavigation().getPath();
-        if (path == null || path.isDone() || mob.getDeltaMovement().horizontalDistanceSqr() < 0.0004) return false;
-        return path.getNextNode().y == mob.getBlockY();
+        return path != null && !path.isDone() && path.getNextNode().y == mob.getBlockY();
     }
 
     static double lowStepHeight(Mob mob) {

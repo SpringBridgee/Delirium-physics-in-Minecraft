@@ -475,11 +475,12 @@ public final class NmBody {
 
     /** Standing turn: shuffle round once this far off (deg), stop within the second. */
     static final double TURN_START = 35, TURN_DONE = 12, TURN_STICK = 0.25;
-    private boolean walkStick, turnStick;
+    private boolean walkStick, turnStick, navigationTurning;
+    private double turnExitSpeed = Double.POSITIVE_INFINITY;
     private int guidedTick = Integer.MIN_VALUE / 2;
 
     private void steerFacing() {
-        if (!facingNow()) {
+        if (navigationTurning || !facingNow()) {
             if (turnStick) endTurnStick();
             return;
         }
@@ -930,26 +931,44 @@ public final class NmBody {
         double[] forward = M.rot(new double[]{root[3], root[4], root[5], root[6]}, new double[]{0, -1, 0});
         double angle = Math.atan2(M.cross(forward, goal)[2], M.dot(forward, goal));
         if (Math.abs(angle) < 0.22) return;
-        double[] rotation = McRig.qz(M.clamp(angle, -0.76, 0.76));
+        rotatePoseAboutHips(M.clamp(angle, -0.76, 0.76), null);
+    }
+
+    /** Rotate the joint frames together. A supplied COM velocity keeps the net momentum in world space. */
+    private void rotatePoseAboutHips(double angle, double[] comVelocity) {
+        double[] rotation = McRig.qz(angle);
+        double[] root = bones[McRig.HIPS];
         double[] centre = M.mul(new double[]{root[0], root[1], root[2]}, size.body);
         int parts = fitted.contactShapes().length;
         float[] transforms = new float[parts * 7], states = new float[parts * 13], angular = new float[3];
-        nm.check(L.nm_agent_get_part_transforms(agent, transforms, parts), "ledge turn pose");
+        nm.check(L.nm_agent_get_part_transforms(agent, transforms, parts), "turning pose");
         for (int i = 0; i < parts; i++) {
             int from = i * 7, to = i * 13;
+            nm.check(L.nm_agent_get_part_velocity(agent, i, velocity, angular), "turning part velocity");
+            if (detachedNative(i)) {
+                System.arraycopy(transforms, from, states, to, 7);
+                System.arraycopy(velocity, 0, states, to + 7, 3);
+                System.arraycopy(angular, 0, states, to + 10, 3);
+                continue;
+            }
             double[] position = {transforms[from], transforms[from + 1], transforms[from + 2]};
             double[] pose = {transforms[from + 3], transforms[from + 4], transforms[from + 5], transforms[from + 6]};
             double[] moved = M.add(centre, M.rot(rotation, M.sub(position, centre)));
             double[] turned = M.qMul(rotation, pose);
-            nm.check(L.nm_agent_get_part_velocity(agent, i, velocity, angular), "ledge turn velocity");
+            double[] linear = {velocity[0], velocity[1], velocity[2]};
+            double[] spin = {angular[0], angular[1], angular[2]};
+            if (comVelocity != null) {
+                linear = M.add(comVelocity, M.rot(rotation, M.sub(linear, comVelocity)));
+                spin = M.rot(rotation, spin);
+            }
             for (int axis = 0; axis < 3; axis++) {
                 states[to + axis] = (float) moved[axis];
-                states[to + 7 + axis] = velocity[axis];
-                states[to + 10 + axis] = angular[axis];
+                states[to + 7 + axis] = (float) linear[axis];
+                states[to + 10 + axis] = (float) spin[axis];
             }
             for (int axis = 0; axis < 4; axis++) states[to + 3 + axis] = (float) turned[axis];
         }
-        nm.check(L.nm_agent_set_part_states(agent, states, parts), "turn towards a ledge");
+        nm.check(L.nm_agent_set_part_states(agent, states, parts), "turn the physical pose");
         readPose();
     }
 
@@ -1050,6 +1069,45 @@ public final class NmBody {
         L.nm_agent_task_balance(agent, world, "*", null);
     }
 
+    /** Turn the body before giving the balancer forward input on a sharply changed route. */
+    public void walkForward(double dx, double dz, double speed) {
+        double length = Math.hypot(dx, dz);
+        if (length < 1e-6) {
+            stopWalking();
+            return;
+        }
+        double ux = dx / length, uz = dz / length;
+        double[] chest = bones[McRig.SPINE1];
+        double[] forward = M.rot(new double[]{chest[3], chest[4], chest[5], chest[6]}, new double[]{0, -1, 0});
+        double forwardX = forward[0], forwardZ = -forward[1];
+        double angle = Math.atan2(forwardZ * ux - forwardX * uz, forwardX * ux + forwardZ * uz);
+        // Finish a started turn at a tighter angle so the gait does not oscillate at the threshold.
+        boolean shouldTurn = Math.abs(angle) > Math.toRadians(navigationTurning ? 24 : 45);
+        if (!shouldTurn || phase != Phase.ACTIVE || leftGrip != null || stairGait != null || landingFrom != null) {
+            navigationTurning = false;
+            // Rebuild forward speed after the pivot before returning to the regular gait.
+            double pace = Math.min(speed, turnExitSpeed);
+            turnExitSpeed = pace < speed ? turnExitSpeed + 0.10 : Double.POSITIVE_INFINITY;
+            walk(dx, dz, pace);
+            return;
+        }
+
+        if (!navigationTurning) {
+            turnExitSpeed = 0;
+            nm.check(L.nm_agent_set_stick(agent, 0, 0, 0, 0), "pause walking to turn");
+            nm.check(L.nm_msg_send_text(agent, world, "bodyBalance useBodyTurn=false"), "coordinate a navigation turn");
+            navigationTurning = true;
+        }
+        walkStick = false;
+        turnStick = false;
+        nm.check(L.nm_agent_get_com(agent, null, velocity), "turning centre of mass velocity");
+        double[] drift = {velocity[0], velocity[1], velocity[2]};
+        rotatePoseAboutHips(M.clamp(angle, -0.16, 0.16), drift);
+        nudge(ux, uz, 0);
+    }
+
+    public boolean navigationTurning() { return navigationTurning; }
+
     public void walk(double dx, double dz, double speed) {
         // Camera angle zero faces +Y in NM, which is -Z in Minecraft.
         double length = Math.hypot(dx, dz);
@@ -1084,6 +1142,8 @@ public final class NmBody {
      * steps after it, while faceToward keeps the body on its target. Call every tick; stopWalking ends it.
      */
     public void strafe(double dx, double dz, double speed) {
+        navigationTurning = false;
+        turnExitSpeed = Double.POSITIVE_INFINITY;
         double length = Math.hypot(dx, dz);
         if (walkStick || turnStick) {
             walkStick = false;
@@ -1096,6 +1156,9 @@ public final class NmBody {
     }
 
     public void stopWalking() {
+        if (navigationTurning) nm.check(L.nm_msg_send_text(agent, world, TURN_TO_TARGET), "restore reactive balance turning");
+        navigationTurning = false;
+        turnExitSpeed = Double.POSITIVE_INFINITY;
         walkStick = false;
         turnStick = false;
         nm.check(L.nm_agent_set_stick(agent, 0, 0, 0, 0), "stop walking input");

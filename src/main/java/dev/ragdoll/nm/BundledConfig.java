@@ -5,10 +5,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * A player's private build of the mod may carry their own config folder inside the jar (`private-config/`, listed in
@@ -35,10 +38,13 @@ public final class BundledConfig {
             }
         }
         Path root = configDir.toAbsolutePath().normalize();
-        upgradeNative(root,loader,written);
         for (String entry : entries) {
             Path target = root.resolve(entry).normalize();
             if (!target.startsWith(root) || target.equals(root)) throw new IOException("bad bundled config path: " + entry);
+        }
+        upgradeNative(root, loader, written);
+        for (String entry : entries) {
+            Path target = root.resolve(entry).normalize();
             if (Files.exists(target)) continue;
             try (InputStream data = loader.getResourceAsStream(ROOT + entry)) {
                 if (data == null) throw new IOException("bundled config file missing from the jar: " + entry);
@@ -58,29 +64,48 @@ public final class BundledConfig {
         if(manifest==null)return;
         try(var reader=new BufferedReader(new InputStreamReader(manifest,StandardCharsets.UTF_8))) {
             for(String line;(line=reader.readLine())!=null;) {
-                if(line.isBlank() || line.startsWith("#"))continue;
-                String[] fields=line.strip().split("\\s+");
+                line = line.strip();
+                if(line.isEmpty() || line.startsWith("#"))continue;
+                String[] fields=line.split("\\s+");
                 if(fields.length!=3 || !fields[0].matches("[A-Za-z0-9_-]+\\.dll")
                         || !fields[1].matches("[a-fA-F0-9]{64}") || !fields[2].matches("[a-fA-F0-9]{64}"))
                     throw new IOException("Invalid native upgrade manifest");
                 Path target=root.resolve(fields[0]);
-                if(!Files.isRegularFile(target) || !sha256(Files.readAllBytes(target)).equalsIgnoreCase(fields[1]))continue;
+                if (!Files.isRegularFile(target)) continue;
+                byte[] installed = Files.readAllBytes(target);
+                String oldHash = fields[1].toLowerCase(Locale.ROOT);
+                if (!sha256(installed).equals(oldHash)) continue;
                 byte[] replacement;
                 try(InputStream data=loader.getResourceAsStream(ROOT+fields[0])) {
                     if(data==null)throw new IOException("Missing bundled native upgrade");
                     replacement=data.readAllBytes();
                 }
                 if(!sha256(replacement).equalsIgnoreCase(fields[2]))throw new IOException("Bundled native upgrade checksum mismatch");
-                Path backup=target.resolveSibling(fields[0]+"."+fields[1].toLowerCase(java.util.Locale.ROOT)+".bak");
-                if(!Files.exists(backup))Files.copy(target,backup);
-                Path temp=Files.createTempFile(root,"native-upgrade-",".part");
-                try {
-                    Files.write(temp,replacement);
-                    try {Files.move(temp,target,java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
-                    catch(java.nio.file.AtomicMoveNotSupportedException e) {Files.move(temp,target,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
-                } finally {Files.deleteIfExists(temp);}
+                Path backup = target.resolveSibling(fields[0] + "." + oldHash + ".bak");
+                if (!matchesHash(backup, oldHash)) replaceFile(backup, installed);
+                if (!matchesHash(backup, oldHash)) throw new IOException("Native upgrade backup checksum mismatch");
+                if (!matchesHash(target, oldHash)) continue;
+                replaceFile(target, replacement);
                 written.add(fields[0]);
             }
+        }
+    }
+
+    private static boolean matchesHash(Path path, String hash) throws IOException {
+        return Files.isRegularFile(path) && sha256(Files.readAllBytes(path)).equals(hash);
+    }
+
+    private static void replaceFile(Path path, byte[] data) throws IOException {
+        Path temp = Files.createTempFile(path.getParent(), "native-upgrade-", ".part");
+        try {
+            Files.write(temp, data);
+            try {
+                Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException unavailable) {
+                Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
         }
     }
     static String sha256(byte[] bytes) {

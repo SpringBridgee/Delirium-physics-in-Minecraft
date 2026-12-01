@@ -80,6 +80,40 @@ public final class RagdollGameTests {
         });
     }
 
+    @GameTest(template = "empty5x5", timeoutTicks = 180, batch = "walking_turn")
+    public static void zombieTurnsBeforeWalkingBackAlongItsPath(GameTestHelper helper) {
+        for (int x = 0; x < 5; x++) for (int z = 0; z < 12; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+        BlockPos start = new BlockPos(2, 1, 2);
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, start);
+        zombie.setYRot(0);
+        zombie.setYBodyRot(0);
+        helper.walkTo(zombie, new BlockPos(2, 1, 9), 1.0f);
+        double startZ = zombie.getZ();
+        double[] turnZ = {Double.NaN};
+        helper.onEachTick(() -> {
+            if (!BodyManager.hasBody(zombie)) return;
+            double[] pose = BodyManager.bloodPose(zombie);
+            int chest = Skeleton.BODY * 7;
+            double[] forward = dev.ragdoll.pose.M.rot(java.util.Arrays.copyOfRange(pose, chest + 3, chest + 7),
+                    new double[]{0, 0, -1});
+            double facingZ = forward[2] / Math.max(1e-6, Math.hypot(forward[0], forward[2]));
+            if (Double.isNaN(turnZ[0])) {
+                if (zombie.getZ() > startZ + 2.5 && facingZ > 0.75) {
+                    turnZ[0] = zombie.getZ();
+                    zombie.getNavigation().stop();
+                    helper.walkTo(zombie, start, 1.0f);
+                }
+                return;
+            }
+
+            double progress = turnZ[0] - zombie.getZ();
+            if (progress > 0.45 && facingZ > -0.5) {
+                helper.fail("the zombie walked back " + progress + " blocks before its chest turned: " + facingZ, zombie);
+            }
+            if (progress > 1 && facingZ < -0.8) helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty5x5", timeoutTicks = 240)
     public static void crowdedZombiesKeepWalking(GameTestHelper helper) {
         for (int x = 0; x < 5; x++) {

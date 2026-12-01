@@ -775,13 +775,13 @@ public final class BodyManager {
         Mob mob = h.mob;
         if (aim != null) return aim;
         if (h.walking) return null;
-        LivingEntity target = mob.getTarget();
-        if (target != null && target.isAlive() && target.distanceToSqr(mob) < FACE_TARGET_RANGE * FACE_TARGET_RANGE) {
-            return target.getEyePosition();
-        }
         Vec3 flat = movement.multiply(1, 0, 1);
         if (h.guided && flat.lengthSqr() > 0.02 * 0.02) {
             return mob.getEyePosition().add(flat.normalize().scale(3));
+        }
+        LivingEntity target = mob.getTarget();
+        if (target != null && target.isAlive() && target.distanceToSqr(mob) < FACE_TARGET_RANGE * FACE_TARGET_RANGE) {
+            return target.getEyePosition();
         }
         return null;
     }
@@ -855,7 +855,7 @@ public final class BodyManager {
             h.guidedHipHeight = b.standingHipHeight();
         }
         if (!h.airborneGuidance && !b.navigationLanding() && b.ticks >= h.walkResumeAt
-                && (balanceStep || HostEnvironment.walking(h.mob))) {
+                && (balanceStep || HostEnvironment.walking(h.mob) || b.navigationTurning() && HostEnvironment.walkablePath(h.mob))) {
             Vec3 direction = h.mob.getNavigation().getPath().getNextEntityPos(h.mob)
                     .subtract(h.lastFeet).multiply(1, 0, 1).normalize();
             if (balanceStep && direction.horizontalDistanceSqr() < 0.5) direction = movement.multiply(1, 0, 1).normalize();
@@ -863,7 +863,7 @@ public final class BodyManager {
                 if (!h.walking) b.resumeWalking();
                 h.walking = true;
                 h.guided = false;
-                b.walk(direction.x, direction.z, Mth.clamp(movement.horizontalDistance() * 20, 0.75 * h.stepPace, 2.4));
+                b.walkForward(direction.x, direction.z, Mth.clamp(movement.horizontalDistance() * 20, 0.75 * h.stepPace, 2.4));
                 return direction;
             }
         }
@@ -916,14 +916,18 @@ public final class BodyManager {
                         ? new Vec3(hips.x, height, hips.z) : null;
             }
             boolean safe = root != null && HostEnvironment.safeWalk(level, h.mob, root);
-            h.slowWalkTicks = progress < 0.02 || balanceStep && !safe ? h.slowWalkTicks + 1 : 0;
-            if (!h.body.fallen() && h.slowWalkTicks <= 12 && (safe || balanceStep)) {
+            boolean turning = h.body.navigationTurning();
+            boolean stalled = !turning && (progress < 0.02 || balanceStep && !safe);
+            h.slowWalkTicks = stalled ? h.slowWalkTicks + 1 : 0;
+            if (!h.body.fallen() && h.slowWalkTicks <= 12 && (safe || balanceStep || turning)) {
                 if (safe) {
                     h.mob.setPos(root.x, root.y, root.z);
                     if (balanceStep) {
                         h.mob.setOnGround(true);
                         h.mob.fallDistance = 0;
                     }
+                } else if (turning) {
+                    h.mob.setPos(h.lastFeet.x, feet.y, h.lastFeet.z);
                 }
                 return;
             }
