@@ -324,6 +324,13 @@ public final class BodyManager {
         return true;
     }
 
+    /** Whether a host is still in a physical hit reaction and cannot follow navigation. */
+    public static boolean isRecoveringFromHit(Mob mob) {
+        if (mob.level().isClientSide) return false;
+        Host h = ACTIVE.get(mob);
+        return h != null && !h.locomotion;
+    }
+
     public static boolean walkingOnStairs(Mob mob) {
         Host h = ACTIVE.get(mob);
         return h != null && h.body.usingStepSupport();

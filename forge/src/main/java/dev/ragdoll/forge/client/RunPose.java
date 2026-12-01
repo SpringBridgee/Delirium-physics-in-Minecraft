@@ -32,18 +32,20 @@ public final class RunPose {
       double[] p=new double[3];Quaternionf q=new Quaternionf();physics.lerpPart(1,1,p,q);
       Vector3f up=new Vector3f(0,1,0).rotate(q),forward=new Vector3f(0,0,-1).rotate(q);
       double alignment=distance>1e-5?(dx*forward.x+dz*forward.z)/(distance*Math.max(1e-5,Math.hypot(forward.x,forward.z))):0;
-      s.speed+=(float)Math.max(-.025,Math.min(.025,distance-s.speed));
+      s.speed+=(float)Math.max(-.06,Math.min(.06,(distance-s.speed)*.35));
       float scale=(float)physics.size().body;
-      float target=up.y>.8?Math.max(0,Math.min(1,(s.speed/scale-.015f)/.045f)):0;
-      s.run+=Math.max(-.12f,Math.min(.12f,Math.max(0,Math.min(1,(s.speed/scale-.12f)/.08f))-s.run));
+      float normalizedSpeed=s.speed/scale;
+      s.run+=Math.max(-.12f,Math.min(.12f,Math.max(0,Math.min(1,(normalizedSpeed-.07f)/.18f))-s.run));
+      float target=up.y>.8?s.run:0;
       if(distance>1e-5) {
          float lateral=(float)((dx*(-forward.z)+dz*forward.x)/(distance*Math.max(1e-5,Math.hypot(forward.x,forward.z))));
          s.forward+=(float)(alignment-s.forward)*.3f;
          s.side+=(lateral-s.side)*.3f;
       }
       s.weight+=Math.max(-.2f,Math.min(.15f,target-s.weight));
-      // One cycle is two steps. Shorter strides for walking and smaller bodies.
-      s.phase+=(float)(Math.min(distance,.35)/scale*(6.5-2.7*s.run));
+      // One cycle is two steps. Cadence rises with speed while longer strides
+      // absorb the rest, avoiding both slow-motion walking and frantic sprinting.
+      s.phase+=(float)(.65*Math.tanh(normalizedSpeed/.23));
    }
    public static PoseSource apply(PoseSource physics,LivingEntity entity,float delta) {
       if(ClientBodies.get(entity.getId())!=null)return physics;

@@ -13,10 +13,11 @@ class CombatHandoffPoseTest {
         for(var size:new BipedSize[]{BipedSize.ADULT,BipedSize.BABY})
         for(boolean left:new boolean[]{false,true})
         for(double yaw:new double[]{0,90,180,-90})
+        for(float progress:new float[]{0,.18f,.32f,.48f,.62f,.82f,1})
         for(var action:CombatMotion.Action.values()) {
             double[] origin={10000,70,-9000};
-            var rig=McRig.bipedPose(new double[]{0,0,.75},yaw,0,0,0);
-            var clip=CombatMotion.sample(action,.45f,.2f,-.3f);
+            var rig=McRig.walkingPose(new double[]{0,0,.75},yaw,progress*2*Math.PI,.8);
+            var clip=CombatMotion.sample(action,progress,.2f,-.3f);
             var expected=CombatPose.attach(AnimatedPose.source(McRig.renderState(rig,origin,size),size),clip,left,1);
             AnimationCombat.applyArms(rig,clip,left);
             var actual=AnimatedPose.source(McRig.renderState(rig,origin,size),size);

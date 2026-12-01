@@ -151,16 +151,33 @@ public final class McRig {
     public static double[][] walkingPose(double[] hips, double yaw, double phase, double speed) {
         double[][] local = new double[BONES][];
         for (int b = 0; b < BONES; b++) local[b] = M.qId();
-        local[HIPS] = qz(nmYaw(yaw));
         double amount = M.clamp(speed, 0, 1), stride = Math.cos(phase);
-        local[R_UPLEG] = qx(stride * .65 * amount);
-        local[L_UPLEG] = qx(-stride * .65 * amount);
-        local[R_LEG] = qx(-Math.max(0, -Math.sin(phase)) * .65 * amount);
-        local[L_LEG] = qx(-Math.max(0, Math.sin(phase)) * .65 * amount);
-        local[R_ARM] = qx(-stride * .42 * amount);
-        local[L_ARM] = qx(stride * .42 * amount);
-        local[R_FORE] = local[L_FORE] = qx(-.10 * amount);
-        return fk(local, hips);
+        double run = M.smoothstep(.55, 1, amount);
+        double swing = Math.sin(phase);
+        // Facing -Y, positive X rotation sends a downward limb backwards. Knees
+        // therefore flex positively, while the thigh advances (decreasing pitch).
+        // Squaring the swing envelope gives a smooth toe-off and landing.
+        double rightKnee = Math.pow(Math.max(0, swing), 2) * (.85 + .20 * run) * amount;
+        double leftKnee = Math.pow(Math.max(0, -swing), 2) * (.85 + .20 * run) * amount;
+        double twist = swing * .035 * amount;
+        local[HIPS] = qz(nmYaw(yaw) + twist);
+        double lean = (.035 + .075 * run) * amount;
+        local[SPINE] = M.qMul(qz(-twist), qx(lean));
+        local[SPINE1] = qz(-twist);
+        local[HEAD_B] = M.qMul(qz(twist), qx(-lean));
+        double strideAngle = (.55 + .20 * run) * amount;
+        local[R_UPLEG] = qx(stride * strideAngle - rightKnee * .45);
+        local[L_UPLEG] = qx(-stride * strideAngle - leftKnee * .45);
+        local[R_LEG] = qx(rightKnee);
+        local[L_LEG] = qx(leftKnee);
+        double armSwing = (.42 + .08 * run) * amount;
+        local[R_ARM] = qx(-stride * armSwing);
+        local[L_ARM] = qx(stride * armSwing);
+        local[R_FORE] = qx(-(.10 + .55 * run + .16 * Math.max(0, stride)) * amount);
+        local[L_FORE] = qx(-(.10 + .55 * run + .16 * Math.max(0, -stride)) * amount);
+        double[] root = hips.clone();
+        root[2] -= .012 * (1 - Math.cos(2 * phase)) * amount;
+        return fk(local, root);
     }
 
     /** Targets each hand separately, keeping a bend at the elbows. */

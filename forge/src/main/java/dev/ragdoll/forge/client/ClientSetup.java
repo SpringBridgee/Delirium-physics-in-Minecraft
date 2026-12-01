@@ -67,7 +67,10 @@ public final class ClientSetup {
         public static void tick(TickEvent.ClientTickEvent event) {
             if (event.phase != TickEvent.Phase.END) return;
             Minecraft mc = Minecraft.getInstance();
-            if (mc.level != null && !mc.isPaused()) {ClientBodies.tick(mc.level);ClientBlood.tick(mc.level);}
+            if (mc.level != null && !mc.isPaused()) {
+                ClientBodies.tick(mc.level);
+                ClientBlood.tick(mc.level);
+            }
         }
 
         @SubscribeEvent
@@ -86,6 +89,7 @@ public final class ClientSetup {
         public static void loggedOut(ClientPlayerNetworkEvent.LoggingOut event) {
             ClientBodies.clear();
             AnimatedPose.clear();
+            RunPose.clear();
             ClientWounds.clear();
             ClientBlood.clear();
             BodyBlood.clear();

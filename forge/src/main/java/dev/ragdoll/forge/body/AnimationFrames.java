@@ -14,9 +14,16 @@ public final class AnimationFrames {
     public static Gait gait(LivingEntity entity) {
         double scale = HostTypes.size(entity).body;
         double distance = Math.hypot(entity.getX() - entity.xo, entity.getZ() - entity.zo);
-        float amount = distance > 1 || !entity.onGround() ? 0 : (float) Math.min(1, distance / (.16 * scale));
-        return new Gait((float) (entity.walkDistO * 8 / scale), (float) (entity.walkDist * 8 / scale), amount,
+        float amount = distance > 1 || !entity.onGround() ? 0 : (float) Math.min(1, distance / (.22 * scale));
+        return new Gait(phase(entity.walkDistO, scale), phase(entity.walkDist, scale), amount,
                 entity.yBodyRotO, entity.yBodyRot);
+    }
+
+    // Vanilla walkDist already includes a 0.6 distance factor. A cycle is TWO
+    // steps: the old multiplier of 8 produced over eight steps/sec at 0.28 m/tick.
+    // Smaller bodies use a modest cadence increase rather than doubling it.
+    static float phase(float walkDistance, double scale) {
+        return (float) (walkDistance * 3 / Math.sqrt(scale));
     }
 
     public static double[][] sample(LivingEntity entity, double[] origin, float delta) {
