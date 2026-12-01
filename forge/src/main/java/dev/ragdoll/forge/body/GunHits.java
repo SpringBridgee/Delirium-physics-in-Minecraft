@@ -86,10 +86,18 @@ final class GunHits {
     }
 
     /** Everything collected since the last call. */
-    static Map<Entity, Batch> drain() {
+    static Map<Entity, Batch> drain(net.minecraft.server.level.ServerLevel level) {
         if (PENDING.isEmpty()) return Map.of();
-        Map<Entity, Batch> out = new IdentityHashMap<>(PENDING);
-        PENDING.clear();
+        Map<Entity, Batch> out = new IdentityHashMap<>();
+        var iterator = PENDING.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            if (entry.getKey().isRemoved()) { iterator.remove(); continue; }
+            if (entry.getKey().level() == level) {
+                out.put(entry.getKey(), entry.getValue());
+                iterator.remove();
+            }
+        }
         return out;
     }
 }

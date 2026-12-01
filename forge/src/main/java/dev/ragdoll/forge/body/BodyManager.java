@@ -1171,7 +1171,7 @@ public final class BodyManager {
 
     /** This tick's bullets on each body, as GTA IV's weapon reactions; before the bodies step. */
     private static void applyGunHits(ServerLevel level) {
-        for (Map.Entry<Entity, GunHits.Batch> entry : GunHits.drain().entrySet()) {
+        for (Map.Entry<Entity, GunHits.Batch> entry : GunHits.drain(level).entrySet()) {
             Entity target = entry.getKey();
             GunHits.Batch batch = entry.getValue();
             if (target.level() != level || target.isRemoved() || batch.pellets.isEmpty()) continue;
