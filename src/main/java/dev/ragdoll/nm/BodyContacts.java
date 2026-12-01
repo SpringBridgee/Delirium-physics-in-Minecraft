@@ -42,6 +42,7 @@ public final class BodyContacts {
         final V3 velocity;
         final Bounds bounds;
         private Part[] parts;
+        private Bounds partBounds;
 
         Snapshot(NmBody body) {
             this.body = body;
@@ -51,7 +52,7 @@ public final class BodyContacts {
         }
 
         Part[] parts() {
-            if (parts == null) parts = body.contactParts();
+            if (parts == null) { parts = body.contactParts(); partBounds = sweptBounds(parts); }
             return parts;
         }
     }
@@ -89,6 +90,7 @@ public final class BodyContacts {
 
     private static void resolvePair(Snapshot a, Snapshot b) {
         Part[] partsA = a.parts(), partsB = b.parts();
+        if (!a.partBounds.intersects(b.partBounds)) return;
         V3 separation = a.hips.subtract(b.hips);
         V3 relativeVelocity = a.velocity.subtract(b.velocity);
         double inverseMassA = a.body.inverseContactMass(), inverseMassB = b.body.inverseContactMass();
@@ -182,5 +184,15 @@ public final class BodyContacts {
     }
 
     private static V3 vector(double[] v) { return new V3(v[0], v[1], v[2]); }
+   static Bounds sweptBounds(Part[] parts) {
+      double minX=Double.POSITIVE_INFINITY,minY=minX,minZ=minX;
+      double maxX=Double.NEGATIVE_INFINITY,maxY=maxX,maxZ=maxX;
+      for(Part part:parts) {
+         Bounds b=part.bounds;
+         minX=Math.min(minX,b.minX);minY=Math.min(minY,b.minY);minZ=Math.min(minZ,b.minZ);
+         maxX=Math.max(maxX,b.maxX);maxY=Math.max(maxY,b.maxY);maxZ=Math.max(maxZ,b.maxZ);
+      }
+      return new Bounds(minX,minY,minZ,maxX,maxY,maxZ);
+   }
 }
 
