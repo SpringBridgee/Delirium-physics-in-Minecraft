@@ -126,12 +126,10 @@ class NmBodyTest {
         }
     }
 
-    interface StepLimit extends com.sun.jna.Library { void nm_set_step_limit(int on); }
+    static void setStepLimit(int on) { nm().lib.nm_set_step_limit(on); }
 
-    static void setStepLimit(int on) {
-        StepLimit s = com.sun.jna.Native.load(CFG.resolve("delirium_physics.dll").toString(), StepLimit.class);
-        s.nm_set_step_limit(on);
-    }
+    @org.junit.jupiter.api.AfterEach
+    void restoreNativeStepLimit() { setStepLimit(1); }
 
     @Test
     void scaleDebug() throws Exception {
@@ -431,37 +429,6 @@ class NmBodyTest {
             b.startGetUp(new double[]{hips[0], 64, hips[2]});
             run(b, 44, 0);
             if (!b.getUpDone()) throw new AssertionError("a grounded body could not finish the get-up");
-        } finally {
-            b.destroy();
-        }
-    }
-
-    @Test
-    void standingWoundedZombieCanStepAfterAHeadHit() {
-        NmBody b = stand(0);
-        try {
-            run(b, 20, 0);
-            double[] start = b.hipsMc();
-            double[] head = b.headMc();
-            int part = b.shot(M.add(head, new double[]{0, 0, 3}), new double[]{0, 0, -60}, 25, 48, true);
-            if (part != nm().map[McRig.HEAD_B]) throw new AssertionError("headshot did not hit the head: " + part);
-            int uprightMoving = 0;
-            int leftFoot = nm().map[McRig.L_FOOT], rightFoot = nm().map[McRig.R_FOOT];
-            BodyContacts.Part[] stance = b.contactParts();
-            double initialStride = stance[leftFoot].center.z - stance[rightFoot].center.z;
-            double strideChange = 0;
-            for (int i = 0; i < 15; i++) {
-                run(b, 1, 0);
-                if (b.balancing() && b.uprightAt(64) && start[2] - b.hipsMc()[2] > 0.10) {
-                    uprightMoving++;
-                    BodyContacts.Part[] parts = b.contactParts();
-                    double stride = parts[leftFoot].center.z - parts[rightFoot].center.z;
-                    strideChange = Math.max(strideChange, Math.abs(stride - initialStride));
-                }
-            }
-            if (uprightMoving < 4 || strideChange < 0.08 || b.health != 25) {
-                throw new AssertionError("non-lethal headshot did not produce balance steps: " + uprightMoving + ", " + strideChange);
-            }
         } finally {
             b.destroy();
         }

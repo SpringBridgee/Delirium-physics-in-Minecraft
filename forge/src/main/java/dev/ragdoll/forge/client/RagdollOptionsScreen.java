@@ -1,7 +1,7 @@
 package dev.ragdoll.forge.client;
 
-import dev.ragdoll.forge.AnimationOptions;
-import dev.ragdoll.forge.BloodOptions;
+import dev.ragdoll.forge.FeatureOptions;
+
 import dev.ragdoll.forge.DismembermentOptions;
 import dev.ragdoll.forge.DismembermentOptions.Mode;
 import dev.ragdoll.forge.RagdollOptions;
@@ -48,8 +48,8 @@ final class RagdollOptionsScreen extends Screen {
                 ? "activeragdoll.options.hitbox_hint" : "activeragdoll.options.server_controlled")));
         addRenderableWidget(hitbox);
 
-        boolean animationLoaded = AnimationOptions.SERVER.isLoaded();
-        if (animatedLocomotion == null && animationLoaded) animatedLocomotion = AnimationOptions.ENABLED.get();
+        boolean animationLoaded = FeatureOptions.SERVER.isLoaded();
+        if (animatedLocomotion == null && animationLoaded) animatedLocomotion = FeatureOptions.ANIMATED_LOCOMOTION.get();
         CycleButton<Boolean> animation = CycleButton.onOffBuilder(Boolean.TRUE.equals(animatedLocomotion))
                 .create(width / 2 - 122, height / 2 - 45, 244, 20,
                         Component.translatable("activeragdoll.options.animated_locomotion"),
@@ -77,28 +77,29 @@ final class RagdollOptionsScreen extends Screen {
         cuts.setTooltip(Tooltip.create(Component.translatable("activeragdoll.options." + cutsHint)));
         addRenderableWidget(cuts);
 
-        if (BloodOptions.CLIENT.isLoaded()) {
+        if (FeatureOptions.CLIENT.isLoaded()) {
             int x = width / 2 - 122, y = height / 2 + 5;
-            addBloodToggle("ground_blood", BloodOptions.GROUND_BLOOD, x, y);
-            addBloodToggle("body_blood", BloodOptions.BODY_BLOOD, x + 124, y);
-            addBloodToggle("armor_blood", BloodOptions.ARMOR_BLOOD, x, y + 23);
-            addBloodToggle("wounds", BloodOptions.WOUNDS, x + 124, y + 23);
+            addBloodToggle("ground_blood", FeatureOptions.GROUND_BLOOD, x, y);
+            addBloodToggle("body_blood", FeatureOptions.BODY_BLOOD, x + 124, y);
+            addBloodToggle("armor_blood", FeatureOptions.ARMOR_BLOOD, x, y + 23);
+            addBloodToggle("wounds", FeatureOptions.WOUNDS, x + 124, y + 23);
         }
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> {
             if (editable) RagdollOptions.saveSkeletonHitbox(skeletonHitbox);
             if (animation.active && animatedLocomotion != null
-                    && AnimationOptions.SERVER.isLoaded() && AnimationOptions.ENABLED.get() != animatedLocomotion) {
-                AnimationOptions.ENABLED.set(animatedLocomotion);
-                AnimationOptions.SERVER.save();
+                    && FeatureOptions.SERVER.isLoaded() && FeatureOptions.ANIMATED_LOCOMOTION.get() != animatedLocomotion) {
+                FeatureOptions.ANIMATED_LOCOMOTION.set(animatedLocomotion);
+                FeatureOptions.SERVER.save();
             }
             if (cuts.active && DismembermentOptions.SERVER.isLoaded() && dismemberment != DismembermentOptions.mode()) {
+                FeatureOptions.DISMEMBERMENT.set(false); // migrate the legacy boolean when explicitly choosing a mode
                 DismembermentOptions.MODE.set(dismemberment);
                 DismembermentOptions.SERVER.save();
             }
-            if (!bloodSettings.isEmpty() && BloodOptions.CLIENT.isLoaded()) {
+            if (!bloodSettings.isEmpty() && FeatureOptions.CLIENT.isLoaded()) {
                 bloodSettings.forEach(ForgeConfigSpec.BooleanValue::set);
-                BloodOptions.CLIENT.save();
-                if (!BloodOptions.GROUND_BLOOD.get()) ClientBlood.clear();
+                FeatureOptions.CLIENT.save();
+                if (!FeatureOptions.GROUND_BLOOD.get()) ClientBlood.clear();
             }
             onClose();
         }).bounds(width / 2 - 75, height / 2 + 56, 150, 20).build());

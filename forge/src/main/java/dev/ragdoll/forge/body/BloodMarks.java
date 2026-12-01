@@ -71,3 +71,4 @@ public final class BloodMarks {
         if(from.getPersistentData().contains(KEY)) {to.getPersistentData().put(KEY,from.getPersistentData().getList(KEY,Tag.TAG_COMPOUND).copy());send(to);}
     }
 }
+

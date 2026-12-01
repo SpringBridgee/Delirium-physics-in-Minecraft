@@ -11,10 +11,10 @@ public final class BloodSplashes {
     private static final Map<ServerLevel,long[]> BUDGET=new WeakHashMap<>();
     private BloodSplashes() {}
     public static void burst(ServerLevel level,double[] at,double[] velocity,int count,long seed) {
-        if(!dev.ragdoll.forge.BloodOptions.NEARBY_SPLASHES.get() || count<=2)return; // Passive dripping does not scan nearby entities.
+        if(!dev.ragdoll.forge.FeatureOptions.NEARBY_SPLASHES.get() || count<=2)return; // Passive dripping does not scan nearby entities.
         long[] budget=BUDGET.computeIfAbsent(level,l->new long[]{-1,0});
         if(budget[0]!=level.getGameTime()){budget[0]=level.getGameTime();budget[1]=0;}
-        if(budget[1]++>=dev.ragdoll.forge.BloodOptions.SPLASH_BUDGET.get())return;
+        if(budget[1]++>=dev.ragdoll.forge.FeatureOptions.SPLASH_BUDGET.get())return;
         Vec3 origin=new Vec3(at[0],at[1],at[2]);
         var originBlock=net.minecraft.core.BlockPos.containing(origin);
         for(var box:level.getBlockState(originBlock).getCollisionShape(level,originBlock).toAabbs())
@@ -38,24 +38,16 @@ public final class BloodSplashes {
                 double limit=block.getType()==HitResult.Type.MISS?v.length():block.getLocation().distanceTo(p);
                 Entity closest=null;Wounds.Entry wound=null;
                 for(var candidate:poses.entrySet()) {
-                    var hit=Wounds.entry(candidate.getValue(),new double[]{p.x,p.y,p.z},new double[]{v.x,v.y,v.z},limit,size(candidate.getKey()));
+                    var hit=Wounds.entry(candidate.getValue(),new double[]{p.x,p.y,p.z},new double[]{v.x,v.y,v.z},limit,HostTypes.size(candidate.getKey()));
                     if(hit!=null) {closest=candidate.getKey();wound=hit;limit=new Vec3(hit.world()[0],hit.world()[1],hit.world()[2]).distanceTo(p);}
                 }
                 if(closest!=null) {
-                    if (painted.add(closest)) {
-                        // The ray already returned the point in unscaled model coordinates.
-                        BloodMarks.add(closest, wound.part(), wound.local(), 1, false);
-                    }
+                    if(painted.add(closest))BloodMarks.add(closest,wound.part(),wound.local(),HostTypes.size(closest).part(wound.part()),false);
                     break;
                 }
                 if(block.getType()!=HitResult.Type.MISS)break;
                 p=end;
             }
         }
-    }
-    private static dev.ragdoll.physics.BipedSize size(Entity entity) {
-        return entity instanceof dev.ragdoll.forge.entity.RagdollEntity corpse ? corpse.size()
-            : entity instanceof net.minecraft.world.entity.LivingEntity living && living.isBaby()
-            ? dev.ragdoll.physics.BipedSize.BABY : dev.ragdoll.physics.BipedSize.ADULT;
     }
 }

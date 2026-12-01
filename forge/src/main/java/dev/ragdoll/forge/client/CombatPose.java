@@ -1,183 +1,155 @@
 package dev.ragdoll.forge.client;
 
+import dev.ragdoll.forge.body.CombatMotion;
+
 import dev.ragdoll.entity.PoseSource;
-import dev.ragdoll.forge.client.CombatMotion.Action;
-import dev.ragdoll.physics.BipedSize;
-import dev.ragdoll.physics.Skeleton;
-import net.minecraft.util.Mth;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.HumanoidArm;
+import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.monster.Zombie;
-import net.minecraft.world.item.AxeItem;
-import net.minecraft.world.item.BowItem;
-import net.minecraft.world.item.CrossbowItem;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.SwordItem;
+import net.minecraft.world.item.*;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-/** Blends combat clips into the drawn arms of an active, grounded host. */
-public final class CombatPose implements PoseSource {
-    private static final float CLIP_WEIGHT = 0.65f;
-    private final PoseSource physics;
-    private final double[][] positions = new double[4][3];
-    private final Quaternionf[] rotations = new Quaternionf[4];
+/** Shared combat layer for every supported living humanoid. Never applied to corpses. */
+public final class CombatPose {
+   private static final Map<LivingEntity, Long> SHOTS = new WeakHashMap<>();
+   private static final Map<LivingEntity, MotionState> MOTIONS = new WeakHashMap<>();
+   private static final class MotionState {
+      float lastSwing, meleeStart=-1000, frameTime;
+      CombatMotion.Action melee;
+      CombatMotion.Frame frame;
+   }
+   private CombatPose() {}
+   public static void shot(LivingEntity entity) { SHOTS.put(entity,entity.level().getGameTime()); dev.ragdoll.forge.body.AnimationCombat.shot(entity); }
+   public static void clear() { SHOTS.clear(); MOTIONS.clear(); dev.ragdoll.forge.body.AnimationCombat.clear(); }
+   public static PoseSource apply(PoseSource physics,ClientBodies.Pose tracked,LivingEntity entity,float partialTick) {
+      if(tracked==null ? !dev.ragdoll.forge.body.BodyManager.animatedLocomotion() : !tracked.combatAllowed) {
+         MOTIONS.remove(entity);return physics;
+      }
+      int severed=ClientBodies.severed(entity.getId());
+      if((severed&0x3c0)!=0 || (severed&0x3c)==0x3c)return physics;
+      if (!(entity instanceof Mob mob)) return physics;
+      double[] position=new double[3]; Quaternionf chest=new Quaternionf();
+      physics.lerpPart(0,partialTick,position,chest);
+      if (!entity.isAlive() || entity.hurtTime>0 || !entity.onGround() || entity.isInWater() || entity.onClimbable() || new Vector3f(0,1,0).rotate(chest).y<0.6f) {
+         SHOTS.remove(entity); MOTIONS.remove(entity); return physics;
+      }
+      ItemStack weapon=entity.isUsingItem()?entity.getUseItem():entity.getMainHandItem();
+      boolean left=entity.getMainArm()==HumanoidArm.LEFT;
+      if (entity.isUsingItem() && entity.getUsedItemHand()==net.minecraft.world.InteractionHand.OFF_HAND) left=!left;
+      if (!entity.isUsingItem() && !(weapon.getItem() instanceof BowItem) && !(weapon.getItem() instanceof CrossbowItem)
+         && (entity.getOffhandItem().getItem() instanceof BowItem || entity.getOffhandItem().getItem() instanceof CrossbowItem)
+         && !entity.swinging) {
+         weapon=entity.getOffhandItem(); left=!left;
+      }
+      CombatMotion.Action action=null; float progress=0,weight=1;
+      float now=entity.tickCount+partialTick;
+      MotionState state=MOTIONS.computeIfAbsent(entity,key->new MotionState());
+      float swing=entity.getAttackAnim(partialTick);
+      boolean ranged=weapon.getItem() instanceof BowItem || weapon.getItem() instanceof CrossbowItem;
+      if (!ranged && swing>0 && (state.lastSwing<=0 || swing<state.lastSwing-0.5f)) {
+         state.melee=weapon.isEmpty()?CombatMotion.Action.UNARMED:weapon.getItem() instanceof AxeItem?CombatMotion.Action.AXE:CombatMotion.Action.SWORD;
+         if (state.melee==CombatMotion.Action.UNARMED && entity.getType()==net.minecraft.world.entity.EntityType.ZOMBIE
+            && entity.getOffhandItem().isEmpty()) state.melee=CombatMotion.Action.ZOMBIE_UNARMED;
+         // Visual recovery can outlive vanilla's short swing; repeated attacks restart it.
+         state.meleeStart=now;
+      }
+      state.lastSwing=swing;
+      if (ranged) state.melee=null;
+      if (state.melee!=null && now-state.meleeStart<CombatMotion.meleeTicks(state.melee)) {
+         action=state.melee;
+         progress=Math.max(0,(now-state.meleeStart)/CombatMotion.meleeTicks(action));
+      } else if (weapon.getItem() instanceof CrossbowItem && entity.isUsingItem()) {
+         action=CombatMotion.Action.CROSSBOW_CHARGE;
+         progress=(entity.getTicksUsingItem()+partialTick)/Math.max(1,CrossbowItem.getChargeDuration(weapon));
+         weight=Math.min(1,(entity.getTicksUsingItem()+partialTick)/4);
+      } else if (weapon.getItem() instanceof BowItem && entity.isUsingItem()) {
+         action=CombatMotion.Action.BOW; progress=(entity.getTicksUsingItem()+partialTick)/20;
+         weight=Math.min(1,(entity.getTicksUsingItem()+partialTick)/4);
+      } else if (weapon.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(weapon) && mob.isAggressive()) {
+         action=CombatMotion.Action.CROSSBOW_HOLD;
+      }
+      Long fired=tracked==null ? SHOTS.get(entity) : tracked.shotAge < 0 ? null : entity.level().getGameTime()-tracked.shotAge;
+      if (fired!=null) {
+         float elapsed=entity.level().getGameTime()-fired+partialTick;
+         if (elapsed>=0 && elapsed<CombatMotion.SHOT_TICKS && ranged) {
+            action=weapon.getItem() instanceof BowItem?CombatMotion.Action.BOW_RELEASE:CombatMotion.Action.RELEASE;
+            progress=elapsed/CombatMotion.SHOT_TICKS;
+            weight=weapon.getItem() instanceof CrossbowItem && mob.isAggressive()?1:1-progress*progress;
+         } else if (elapsed>=CombatMotion.SHOT_TICKS) SHOTS.remove(entity);
+      }
+      CombatMotion.Action idleAction=null;
+      if (entity instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin piglin
+         && piglin.getArmPose()==net.minecraft.world.entity.monster.piglin.PiglinArmPose.ADMIRING_ITEM) idleAction=CombatMotion.Action.ADMIRE;
+      else if (weapon.getItem() instanceof CrossbowItem || weapon.getItem() instanceof BowItem) idleAction=CombatMotion.Action.RANGED_CARRY;
+      else if (mob.isAggressive()) idleAction=entity.getType()==net.minecraft.world.entity.EntityType.ZOMBIE
+         && entity.getMainHandItem().isEmpty() && entity.getOffhandItem().isEmpty()
+         ?CombatMotion.Action.ZOMBIE_READY:CombatMotion.Action.READY;
+      else if (!weapon.isEmpty()) idleAction=CombatMotion.Action.CARRY;
+      if (action==null && idleAction==null) { MOTIONS.remove(entity); return physics; }
+      physics.lerpPart(1,partialTick,position,chest);
+      Vector3f forward=new Vector3f(0,0,-1).rotate(chest);
+      float bodyYaw=(float)Math.toDegrees(Math.atan2(-forward.x,forward.z));
+      float aimYaw=(float)Math.toRadians(net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(entity.yHeadRot-bodyYaw),-55,55));
+      float pitch=(float)Math.toRadians(net.minecraft.util.Mth.clamp(entity.getXRot(),-50,50));
+      CombatMotion.Frame frame=action==null?null:CombatMotion.sample(action,progress,pitch,left?-aimYaw:aimYaw);
+      if (idleAction!=null) {
+         CombatMotion.Frame idle=CombatMotion.sample(idleAction,0,0,0);
+         frame=frame==null?idle:CombatMotion.blend(idle,frame,weight);
+         weight=1;
+      }
+      if (state.frame!=null && now>=state.frameTime && now-state.frameTime<4) {
+         // Raising/lowering the weapon is deliberate; keep the actual slash responsive.
+         float transitionTicks=action==null?2.0f:0.6f;
+         float alpha=1-(float)Math.exp(-(now-state.frameTime)/transitionTicks);
+         // blend() uses smoothstep: invert it so damping is independent of render FPS.
+         float lo=0,hi=1;
+         for(int i=0;i<16;i++) { float m=(lo+hi)*0.5f; if(m*m*(3-2*m)<alpha) lo=m; else hi=m; }
+         frame=CombatMotion.blend(state.frame,frame,(lo+hi)*0.5f);
+      }
+      state.frame=frame; state.frameTime=now;
+      PoseSource animated=attach(physics,frame,left,weight);
+      return severed==0?animated:PoseSource.sized((part,delta,p,q)->{
+         if((severed&(1<<part))!=0) physics.lerpPart(part,delta,p,q);else animated.lerpPart(part,delta,p,q);
+      }, physics.size());
+   }
 
-    public static PoseSource apply(PoseSource physics, ClientBodies.Pose tracked, LivingEntity entity, float tickDelta) {
-        if (!(entity instanceof Mob mob) || ClientBodies.severed(entity.getId()) != 0
-                || (tracked == null ? !dev.ragdoll.forge.body.BodyManager.animatedLocomotion() : !tracked.combatAllowed)
-                || !entity.isAlive() || entity.hurtTime > 0) {
-            return physics;
-        }
-
-        int shotTicks=tracked==null?-1:tracked.shotAge;
-        int swingStart=tracked==null?(entity.swinging?entity.tickCount-entity.swingTime:-1):tracked.swingStarted;
-        InteractionHand hand = entity.isUsingItem() ? entity.getUsedItemHand() : InteractionHand.MAIN_HAND;
-        ItemStack weapon = entity.getItemInHand(hand);
-        if (!entity.isUsingItem() && !entity.swinging && !isRanged(weapon) && isRanged(entity.getOffhandItem())) {
-            hand = InteractionHand.OFF_HAND;
-            weapon = entity.getOffhandItem();
-        }
-
-        InteractionHand carryHand = !isRanged(entity.getMainHandItem()) && isRanged(entity.getOffhandItem())
-                ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-        Action carry = carryAction(mob, entity.getItemInHand(carryHand));
-        Action action;
-        float progress;
-        float weight;
-        float shotAge = shotTicks + tickDelta;
-        if (isRanged(weapon) && shotTicks >= 0 && shotAge < CombatMotion.SHOT_TICKS) {
-            action = weapon.getItem() instanceof BowItem ? Action.BOW_RELEASE : Action.RELEASE;
-            progress = shotAge / CombatMotion.SHOT_TICKS;
-            weight = Mth.clamp((CombatMotion.SHOT_TICKS - shotAge) / 4, 0, 1);
-        } else if (isRanged(weapon) && entity.isUsingItem()) {
-            boolean bow = weapon.getItem() instanceof BowItem;
-            action = bow ? Action.BOW : Action.CROSSBOW_CHARGE;
-            float using = entity.getTicksUsingItem() + tickDelta;
-            progress = using / (bow ? 20 : Math.max(1, CrossbowItem.getChargeDuration(weapon)));
-            weight = Mth.clamp(using / 3, 0, 1);
-        } else if (weapon.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(weapon) && mob.isAggressive()) {
-            action = Action.CROSSBOW_HOLD;
-            progress = weight = 1;
-        } else {
-            hand = entity.swingingArm == InteractionHand.OFF_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-            action = meleeAction(entity, entity.getItemInHand(hand));
-            float age = entity.tickCount - swingStart + tickDelta;
-            float duration = action == null ? 0 : CombatMotion.meleeTicks(action);
-            if (action != null && swingStart >= 0 && age >= 0 && age < duration) {
-                progress = age / duration;
-                weight = Mth.clamp(Math.min(age, duration - age) / 2, 0, 1);
-            } else {
-                hand = carryHand;
-                action = carry;
-                if (action == null) return physics;
-                progress = 0;
-                weight = 1;
-            }
-        }
-
-        boolean blendCarry = carry != null && hand == carryHand && action != carry;
-        if (weight <= 0 && !blendCarry) return physics;
-        boolean leftMain = (entity.getMainArm() == HumanoidArm.LEFT) == (hand == InteractionHand.MAIN_HAND);
-        double[] chestPosition = new double[3];
-        Quaternionf chestRotation = new Quaternionf();
-        physics.lerpPart(Skeleton.BODY, tickDelta, chestPosition, chestRotation);
-        if (chestRotation.transformPositiveY(new Vector3f()).y < 0.65f) return physics;
-
-        Vector3f forward = new Vector3f(0, 0, -1).rotate(chestRotation);
-        float bodyYaw = (float) Math.toDegrees(Math.atan2(-forward.x, forward.z));
-        float headYaw = Mth.rotLerp(tickDelta, entity.yHeadRotO, entity.yHeadRot);
-        float aimYaw = Mth.wrapDegrees(headYaw - bodyYaw);
-        float yaw = (float) Math.toRadians(Mth.clamp(aimYaw, -55, 55) * (leftMain ? -1 : 1));
-        float pitch = (float) Math.toRadians(Mth.clamp(entity.getViewXRot(tickDelta), -50, 50));
-        CombatMotion.Frame frame = CombatMotion.sample(action, progress, pitch, yaw);
-        if (blendCarry) frame = CombatMotion.blend(CombatMotion.sample(carry, 0, pitch, yaw), frame, weight);
-        return new CombatPose(physics, frame, leftMain, (blendCarry ? 1 : weight) * CLIP_WEIGHT,
-                tickDelta, chestPosition, chestRotation);
-    }
-
-    static PoseSource attach(PoseSource physics, CombatMotion.Frame frame, boolean left, float weight) {
-        double[] p=new double[3];Quaternionf q=new Quaternionf();physics.lerpPart(Skeleton.BODY,0,p,q);
-        return new CombatPose(physics,frame,left,weight,0,p,q);
-    }
-
-    private static Action carryAction(Mob mob, ItemStack stack) {
-        if (isRanged(stack)) return Action.RANGED_CARRY;
-        if (mob.isAggressive()) {
-            return mob instanceof Zombie && mob.getMainHandItem().isEmpty() && mob.getOffhandItem().isEmpty()
-                    ? Action.ZOMBIE_READY : Action.READY;
-        }
-        return stack.isEmpty() ? null : Action.CARRY;
-    }
-
-    private static boolean isRanged(ItemStack stack) {
-        return stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem;
-    }
-
-    private static Action meleeAction(LivingEntity entity, ItemStack stack) {
-        if (stack.isEmpty()) return entity instanceof Zombie ? Action.ZOMBIE_UNARMED : Action.UNARMED;
-        if (stack.getItem() instanceof AxeItem) return Action.AXE;
-        return stack.getItem() instanceof SwordItem ? Action.SWORD : null;
-    }
-
-    CombatPose(PoseSource physics, CombatMotion.Frame frame, boolean leftMain, float weight, float tickDelta,
-                       double[] chestPosition, Quaternionf chestRotation) {
-        this.physics = physics;
-        placeArm(Skeleton.R_UARM, leftMain ? frame.support() : frame.main(), 1, weight, tickDelta, chestPosition, chestRotation);
-        placeArm(Skeleton.L_UARM, leftMain ? frame.main() : frame.support(), -1, weight, tickDelta, chestPosition, chestRotation);
-    }
-
-    private void placeArm(int upperPart, CombatMotion.Arm arm, int mirror, float weight, float delta,
-                          double[] chestPosition, Quaternionf chestRotation) {
-        int lowerPart = upperPart + 1;
-        int upperIndex = upperPart - Skeleton.R_UARM;
-        double[] upperPosition = positions[upperIndex];
-        double[] lowerPosition = positions[upperIndex + 1];
-        Quaternionf upper = new Quaternionf();
-        Quaternionf lower = new Quaternionf();
-        physics.lerpPart(upperPart, delta, upperPosition, upper);
-        physics.lerpPart(lowerPart, delta, lowerPosition, lower);
-
-        Vector3f shoulder = joint(upperPart);
-        Vector3f elbow = joint(lowerPart);
-        Vector3f oldShoulderOffset = new Vector3f(shoulder).rotate(upper);
-        Vector3f chestShoulderOffset = new Vector3f(shoulder).rotate(chestRotation);
-        Quaternionf target = new Quaternionf(chestRotation)
-                .rotateZYX(arm.roll() * mirror, -arm.yaw() * mirror, -arm.pitch());
-        upper.slerp(target, weight);
-        lower.slerp(target.rotateX(-arm.elbow()), weight);
-
-        Vector3f upperShoulder = shoulder.rotate(upper);
-        upperPosition[0] = Mth.lerp(weight, upperPosition[0] + oldShoulderOffset.x, chestPosition[0] + chestShoulderOffset.x) - upperShoulder.x;
-        upperPosition[1] = Mth.lerp(weight, upperPosition[1] + oldShoulderOffset.y, chestPosition[1] + chestShoulderOffset.y) - upperShoulder.y;
-        upperPosition[2] = Mth.lerp(weight, upperPosition[2] + oldShoulderOffset.z, chestPosition[2] + chestShoulderOffset.z) - upperShoulder.z;
-        Vector3f upperElbow = new Vector3f(elbow).rotate(upper);
-        Vector3f lowerElbow = elbow.rotate(lower);
-        lowerPosition[0] = upperPosition[0] + upperElbow.x - lowerElbow.x;
-        lowerPosition[1] = upperPosition[1] + upperElbow.y - lowerElbow.y;
-        lowerPosition[2] = upperPosition[2] + upperElbow.z - lowerElbow.z;
-        rotations[upperIndex] = upper;
-        rotations[upperIndex + 1] = lower;
-    }
-
-    private Vector3f joint(int part) {
-        double[] pivot = Skeleton.JOINT_CENTER[part];
-        float unit = (float) (size().body / 16);
-        return new Vector3f((float) -pivot[0] * unit, (float) -pivot[1] * unit, (float) pivot[2] * unit);
-    }
-
-    @Override public BipedSize size() { return physics.size(); }
-
-    @Override
-    public void lerpPart(int part, float tickDelta, double[] position, Quaternionf rotation) {
-        if (part < Skeleton.R_UARM || part > Skeleton.L_LARM) {
-            physics.lerpPart(part, tickDelta, position, rotation);
-            return;
-        }
-        int arm = part - Skeleton.R_UARM;
-        System.arraycopy(positions[arm], 0, position, 0, 3);
-        rotation.set(rotations[arm]);
-    }
+   static PoseSource attach(PoseSource physics,CombatMotion.Frame frame,boolean leftMain,float weight) {
+      if (weight<=0) return physics;
+      float blend=Math.min(1,weight);
+      float scale=(float)physics.size().body;
+      return PoseSource.sized((part,delta,p,q) -> {
+         if (part<2 || part>5) { physics.lerpPart(part,delta,p,q); return; }
+         boolean left=part>=4,lower=part==3||part==5;
+         int upperPart=left?4:2;
+         double[] upperPosition=new double[3]; Quaternionf originalUpper=new Quaternionf();
+         physics.lerpPart(upperPart,delta,upperPosition,originalUpper);
+         physics.lerpPart(1,delta,p,q);
+         Quaternionf chest=new Quaternionf(q);
+         CombatMotion.Arm arm=left==leftMain?frame.main():frame.support();
+         float mirror=left?-1:1;
+         Quaternionf targetUpper=new Quaternionf(chest).mul(new Quaternionf().rotationZYX(arm.roll()*mirror,-arm.yaw()*mirror,-arm.pitch()));
+         Quaternionf upper=new Quaternionf(originalUpper).slerp(targetUpper,blend);
+         Vector3f socket=new Vector3f(left?-5f/16:5f/16,-2f/16,0).mul(scale);
+         Vector3f originalSocket=new Vector3f(socket).rotate(originalUpper);
+         Vector3f targetSocket=new Vector3f(socket).rotate(chest);
+         double[] anchor=new double[3];
+         float[] os={originalSocket.x,originalSocket.y,originalSocket.z}, ts={targetSocket.x,targetSocket.y,targetSocket.z};
+         for(int axis=0;axis<3;axis++) anchor[axis]=upperPosition[axis]+os[axis]+(p[axis]+ts[axis]-upperPosition[axis]-os[axis])*blend;
+         Vector3f pivot=new Vector3f(socket);
+         q.set(upper);
+         if (lower) {
+            pivot.set(left?-6f/16:6f/16,-6f/16,0).mul(scale);
+            Vector3f segment=new Vector3f(pivot).sub(socket).rotate(upper);
+            anchor[0]+=segment.x; anchor[1]+=segment.y; anchor[2]+=segment.z;
+            double[] ignored=new double[3];
+            physics.lerpPart(part,delta,ignored,q);
+            q.slerp(new Quaternionf(targetUpper).rotateX(-arm.elbow()),blend);
+         }
+         Vector3f rotated=new Vector3f(pivot).rotate(q);
+         p[0]=anchor[0]-rotated.x; p[1]=anchor[1]-rotated.y; p[2]=anchor[2]-rotated.z;
+      }, physics.size());
+   }
 }

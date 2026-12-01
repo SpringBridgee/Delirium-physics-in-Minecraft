@@ -1,4 +1,4 @@
-package dev.ragdoll.forge.client;
+package dev.ragdoll.forge.body;
 
 /** Deterministic, entity-independent combat clips. Angles are in model-space radians. */
 public final class CombatMotion {

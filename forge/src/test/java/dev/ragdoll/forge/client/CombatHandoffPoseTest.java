@@ -1,0 +1,32 @@
+package dev.ragdoll.forge.client;
+
+import dev.ragdoll.forge.body.AnimationCombat;
+import dev.ragdoll.forge.body.CombatMotion;
+import dev.ragdoll.nm.McRig;
+import dev.ragdoll.physics.BipedSize;
+import org.joml.Quaternionf;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class CombatHandoffPoseTest {
+    @Test void handedOffArmsMatchRenderedWeaponPose() {
+        for(var size:new BipedSize[]{BipedSize.ADULT,BipedSize.BABY})
+        for(boolean left:new boolean[]{false,true})
+        for(double yaw:new double[]{0,90,180,-90})
+        for(var action:CombatMotion.Action.values()) {
+            double[] origin={10000,70,-9000};
+            var rig=McRig.bipedPose(new double[]{0,0,.75},yaw,0,0,0);
+            var clip=CombatMotion.sample(action,.45f,.2f,-.3f);
+            var expected=CombatPose.attach(AnimatedPose.source(McRig.renderState(rig,origin,size),size),clip,left,1);
+            AnimationCombat.applyArms(rig,clip,left);
+            var actual=AnimatedPose.source(McRig.renderState(rig,origin,size),size);
+            for(int part=2;part<=5;part++) {
+                double[] ep=new double[3],ap=new double[3];
+                var eq=new Quaternionf();var aq=new Quaternionf();
+                expected.lerpPart(part,1,ep,eq);actual.lerpPart(part,1,ap,aq);
+                assertArrayEquals(ep,ap,2e-6,action+" part "+part+" socket");
+                assertEquals(1,Math.abs(eq.dot(aq)),2e-6,action+" part "+part+" orientation");
+            }
+        }
+    }
+}

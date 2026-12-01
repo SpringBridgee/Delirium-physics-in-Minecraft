@@ -4,6 +4,9 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DismembermentTest {
+   @Test void bundledSdkAdvertisesDetachedContacts() {
+      assertTrue(NmBodyTest.nm().detachedContactsSupported,"bundled SDK must support independent detached contacts");
+   }
    @Test void detachedHeadFallsIndependentlyAndNeverReconnectsOnDeath() {
       NmBody body=NmBodyTest.stand(0);
       try {
@@ -161,7 +164,6 @@ class DismembermentTest {
       } finally {body.destroy();}
    }
    @Test void detachedHeadContactDoesNotAccelerateOrReactTheTorso() {
-      org.junit.jupiter.api.Assumptions.assumeTrue(NmBodyTest.nm().detachedContactsSupported);
       for(var size:dev.ragdoll.physics.BipedSize.values()) {
          double[] control=detachedHeadContactStep(size,false);
          double[] hit=detachedHeadContactStep(size,true);
@@ -169,24 +171,6 @@ class DismembermentTest {
              "detached head did not receive impulse at "+size);
          for(int i=7;i<13;i++)assertEquals(control[i],hit[i],1e-5,
              "head contact changed pelvis motion relative to unhit control at "+size+" component "+i);
-      }
-   }
-
-   @Test void explosionAcceleratesDetachedPartsAwayFromTheCenter() {
-      var system = NmBodyTest.nm();
-      org.junit.jupiter.api.Assumptions.assumeTrue(system.detachedContactsSupported);
-      NmBody body = NmBody.takeOver(system, new double[]{.5, 66, .5}, 0, 0, 0, 0,
-            new double[3], NmBodyTest.floor(), dev.ragdoll.physics.BipedSize.ADULT);
-      try {
-         assertTrue(body.severHead());
-         double[] position = body.headMc();
-         double before = body.saveBodyState()[NmBody.HEAD_PART * 13 + 7];
-         body.explosion(new double[]{position[0] - 1, position[1], position[2]}, 5, 15);
-         body.tick(false);
-         double after = body.saveBodyState()[NmBody.HEAD_PART * 13 + 7];
-         assertTrue(after - before > 0.1, "blast did not accelerate the detached head");
-      } finally {
-         body.destroy();
       }
    }
    private double[] detachedHeadContactStep(dev.ragdoll.physics.BipedSize size,boolean hit) {

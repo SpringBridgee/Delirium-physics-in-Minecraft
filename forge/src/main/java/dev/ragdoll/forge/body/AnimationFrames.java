@@ -8,7 +8,7 @@ import net.minecraft.world.entity.LivingEntity;
 public final class AnimationFrames {
     private AnimationFrames() {}
     public static double[][] sample(LivingEntity entity, double[] origin, float delta) {
-        BipedSize size=entity.isBaby()?BipedSize.BABY:BipedSize.ADULT;
+        BipedSize size=HostTypes.size(entity);
         double x=entity.xo+(entity.getX()-entity.xo)*delta;
         double y=entity.yo+(entity.getY()-entity.yo)*delta;
         double z=entity.zo+(entity.getZ()-entity.zo)*delta;
@@ -24,6 +24,7 @@ public final class AnimationFrames {
         int head=McRig.HEAD_B;
         double[] q=dev.ragdoll.pose.M.qMul(turn,dev.ragdoll.pose.M.qMul(java.util.Arrays.copyOfRange(frame[head],3,7),nod));
         System.arraycopy(q,0,frame[head],3,4);
+        AnimationCombat.apply(frame,entity,delta,yaw);
         return frame;
     }
 }

@@ -12,6 +12,36 @@ import java.util.Comparator;
 import java.util.List;
 
 class BundledConfigTest {
+    @Test void upgradesOnlyKnownNativeWithBackup() throws IOException {
+        Path jar=jarRoot("delirium_physics.dll\n","delirium_physics.dll");
+        Path config=Files.createTempDirectory("native-upgrade");
+        try {
+            byte[] old="old native".getBytes(StandardCharsets.UTF_8);
+            byte[] replacement=Files.readAllBytes(jar.resolve("private-config/delirium_physics.dll"));
+            String hash=BundledConfig.sha256(old);
+            Files.writeString(jar.resolve("private-config/native-upgrades.txt"),"delirium_physics.dll "+hash+" "+BundledConfig.sha256(replacement));
+            Path dll=config.resolve("delirium_physics.dll");Files.write(dll,old);
+            org.junit.jupiter.api.Assertions.assertEquals(List.of("delirium_physics.dll"),BundledConfig.restore(config,loader(jar)));
+            org.junit.jupiter.api.Assertions.assertArrayEquals(replacement,Files.readAllBytes(dll));
+            org.junit.jupiter.api.Assertions.assertArrayEquals(old,Files.readAllBytes(config.resolve("delirium_physics.dll."+hash+".bak")));
+            org.junit.jupiter.api.Assertions.assertTrue(BundledConfig.restore(config,loader(jar)).isEmpty());
+            Files.writeString(dll,"custom native");
+            org.junit.jupiter.api.Assertions.assertTrue(BundledConfig.restore(config,loader(jar)).isEmpty());
+            org.junit.jupiter.api.Assertions.assertEquals("custom native",Files.readString(dll));
+        } finally {delete(jar);delete(config);}
+    }
+
+    @Test void refusesCorruptNativeUpgradeBeforeReplacingFile() throws IOException {
+        Path jar=jarRoot("delirium_physics.dll\n","delirium_physics.dll");
+        Path config=Files.createTempDirectory("native-corrupt");
+        try {
+            byte[] old="old".getBytes(StandardCharsets.UTF_8);
+            Files.write(config.resolve("delirium_physics.dll"),old);
+            Files.writeString(jar.resolve("private-config/native-upgrades.txt"),"delirium_physics.dll "+BundledConfig.sha256(old)+" "+"0".repeat(64));
+            org.junit.jupiter.api.Assertions.assertThrows(IOException.class,()->BundledConfig.restore(config,loader(jar)));
+            org.junit.jupiter.api.Assertions.assertArrayEquals(old,Files.readAllBytes(config.resolve("delirium_physics.dll")));
+        } finally {delete(jar);delete(config);}
+    }
     static Path jarRoot(String index, String... files) throws IOException {
         Path root = Files.createTempDirectory("bundled-jar");
         Path cfg = root.resolve("private-config");

@@ -26,4 +26,8 @@ public final class ClientNet {
     public static void wounds(int id, List<float[]> arrows) {
         ClientWounds.set(id, arrows);
     }
+   public static void shot(int id) {
+      Minecraft mc=Minecraft.getInstance();
+      if(mc.level!=null && mc.level.getEntity(id) instanceof net.minecraft.world.entity.LivingEntity living) CombatPose.shot(living);
+   }
 }

@@ -1,9 +1,11 @@
 {
+  "entity.activeragdoll.ragdoll": "Ragdoll",
   "activeragdoll.options.title": "Active Ragdoll Settings",
   "activeragdoll.options.skeleton_hitbox": "Skeleton projectile hitbox",
   "activeragdoll.options.humanoid": "Standard",
   "activeragdoll.options.slim": "Slim",
   "activeragdoll.options.hitbox_hint": "Standard uses full-width arms and legs. Slim follows the skeleton's visible limbs.",
+  "activeragdoll.options.server_config": "The server controls projectile hitboxes.",
   "activeragdoll.options.server_controlled": "This setting is controlled by the server.",
   "activeragdoll.options.open_world": "Open a singleplayer world to change this setting.",
   "activeragdoll.options.animated_locomotion": "Experimental animated locomotion",
@@ -17,6 +19,5 @@
   "activeragdoll.options.ground_blood": "Ground blood",
   "activeragdoll.options.body_blood": "Body blood",
   "activeragdoll.options.armor_blood": "Armor blood",
-  "activeragdoll.options.wounds": "Wound textures",
-  "entity.activeragdoll.ragdoll": "Ragdoll"
+  "activeragdoll.options.wounds": "Wound textures"
 }

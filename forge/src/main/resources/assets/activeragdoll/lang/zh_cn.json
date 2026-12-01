@@ -1,9 +1,11 @@
 {
+  "entity.activeragdoll.ragdoll": "布娃娃",
   "activeragdoll.options.title": "Active Ragdoll 设置",
   "activeragdoll.options.skeleton_hitbox": "骷髅投射物命中盒",
   "activeragdoll.options.humanoid": "标准人形",
   "activeragdoll.options.slim": "细四肢",
   "activeragdoll.options.hitbox_hint": "标准人形使用常规四肢宽度。细四肢使用骷髅模型的宽度。",
+  "activeragdoll.options.server_config": "投射物命中盒由服务端设置。",
   "activeragdoll.options.server_controlled": "此选项由服务器控制。",
   "activeragdoll.options.open_world": "进入单人世界后可更改此选项。",
   "activeragdoll.options.animated_locomotion": "实验性动画行走",
@@ -17,6 +19,5 @@
   "activeragdoll.options.ground_blood": "地面血迹",
   "activeragdoll.options.body_blood": "身体血迹",
   "activeragdoll.options.armor_blood": "护甲血迹",
-  "activeragdoll.options.wounds": "伤口贴图",
-  "entity.activeragdoll.ragdoll": "布娃娃"
+  "activeragdoll.options.wounds": "伤口贴图"
 }

@@ -12,6 +12,7 @@ import net.minecraft.world.entity.Mob;
 /** Types whose humanoid model can be driven by the current physics rig. */
 public final class HostTypes {
    private static final Map<EntityType<? extends Mob>, Profile> PROFILES = new LinkedHashMap<>();
+   private static final Map<EntityType<? extends Mob>, Double> MELEE_IMPULSE_SCALES = new LinkedHashMap<>();
 
    static {
       register(
@@ -21,7 +22,7 @@ public final class HostTypes {
       );
       register(
          EntityType.SKELETON,
-         new Profile(0, true),
+         new Profile(-1.4, true),
          mob -> new ResourceLocation("textures/entity/skeleton/skeleton.png")
       );
 
@@ -41,7 +42,6 @@ public final class HostTypes {
 
    /** Register during mod setup, before client renderer layers are created. */
    public static synchronized void register(EntityType<? extends Mob> type, Profile profile) {
-      java.util.Objects.requireNonNull(type);java.util.Objects.requireNonNull(profile);
       if (PROFILES.putIfAbsent(type, profile) != null) {
          throw new IllegalArgumentException("Ragdoll host already registered: " + type);
       }
@@ -74,6 +74,18 @@ public final class HostTypes {
       return profile == null || profile.corpseTexture() == null ? null : profile.corpseTexture().apply(mob);
    }
 
+   /** Optional per-host strength for ordinary melee reactions; 1.0 keeps the default behavior. */
+   public static synchronized void registerMeleeImpulseScale(EntityType<? extends Mob> type, double scale) {
+      if (!PROFILES.containsKey(type) || !Double.isFinite(scale) || scale < 0.0 || scale > 1.0) {
+         throw new IllegalArgumentException("Invalid ragdoll melee impulse scale for " + type + ": " + scale);
+      }
+      MELEE_IMPULSE_SCALES.put(type, scale);
+   }
+
+   public static synchronized double meleeImpulseScale(Entity entity) {
+      return MELEE_IMPULSE_SCALES.getOrDefault(entity.getType(), 1.0);
+   }
+
    public static synchronized Set<EntityType<? extends Mob>> types() {
       return Set.copyOf(PROFILES.keySet());
    }
@@ -83,12 +95,11 @@ public final class HostTypes {
    }
 
    public static boolean eligible(Entity entity) {
-      return entity instanceof Mob mob && profile(mob) != null && !mob.isPassenger();
+      return entity instanceof Mob mob && profile(mob) != null && (!mob.isBaby() || mob.getType() == EntityType.ZOMBIE || mob.getType() == EntityType.PIGLIN) && !mob.isPassenger();
    }
 
    /** Arm pitch used when physics takes over a non walking mob. */
    public record Profile(double hitArmPitch, boolean autoWalkingTakeover, Function<Mob, ResourceLocation> corpseTexture) {
-      public Profile {if(!Double.isFinite(hitArmPitch))throw new IllegalArgumentException("Nonfinite arm pitch");}
       public Profile(double hitArmPitch, boolean autoWalkingTakeover) {
          this(hitArmPitch, autoWalkingTakeover, null);
       }

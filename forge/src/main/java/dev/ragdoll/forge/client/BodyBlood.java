@@ -29,8 +29,8 @@ public final class BodyBlood {
     public static void draw(PoseSource pose,Entity entity,float delta,PoseStack matrices,MultiBufferSource buffers,int light) {
         if(entity.isInvisible())return;
         ListTag marks=new ListTag();
-        var skin=MARKS.get(entity.getId());if(skin!=null && dev.ragdoll.forge.BloodOptions.BODY_BLOOD.get())marks.addAll(skin);
-        if(dev.ragdoll.forge.BloodOptions.ARMOR_BLOOD.get()) for(var slot:new net.minecraft.world.entity.EquipmentSlot[]{net.minecraft.world.entity.EquipmentSlot.HEAD,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.FEET}) {
+        var skin=MARKS.get(entity.getId());if(skin!=null && dev.ragdoll.forge.FeatureOptions.BODY_BLOOD.get())marks.addAll(skin);
+        if(dev.ragdoll.forge.FeatureOptions.ARMOR_BLOOD.get()) for(var slot:new net.minecraft.world.entity.EquipmentSlot[]{net.minecraft.world.entity.EquipmentSlot.HEAD,net.minecraft.world.entity.EquipmentSlot.CHEST,net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.FEET}) {
             var stack=dev.ragdoll.forge.body.BloodMarks.equipment(entity,slot);
             if(stack.getItem() instanceof net.minecraft.world.item.ArmorItem armor && armor.getEquipmentSlot()==slot && stack.hasTag())
                 marks.addAll(stack.getTag().getList(dev.ragdoll.forge.body.BloodMarks.KEY,Tag.TAG_COMPOUND));
@@ -41,7 +41,7 @@ public final class BodyBlood {
         for(int n=0;n<marks.size();n++) {
             CompoundTag mark=marks.getCompound(n);int part=mark.getInt("Part");if(part<0||part>=10)continue;
             String kind=mark.getString("Kind");boolean wound=kind.equals("gun")||kind.equals("arrow")||kind.equals("slash");
-            if(wound && !dev.ragdoll.forge.BloodOptions.WOUNDS.get())continue;
+            if(wound && !dev.ragdoll.forge.FeatureOptions.WOUNDS.get())continue;
             long woundAge=Math.max(0,entity.level().getGameTime()-mark.getLong("Born"));
             float fade=wound && entity instanceof net.minecraft.world.entity.LivingEntity && entity.isAlive()
                 ? Mth.clamp((dev.ragdoll.forge.body.BloodMarks.WOUND_LIFETIME-woundAge)/400f,0,1):1;
@@ -59,8 +59,7 @@ public final class BodyBlood {
             int u=(axis+1)%3,v=(axis+2)%3;
             long age=Math.max(0,entity.level().getGameTime()-mark.getLong("Born"));
             float fresh=Math.max(0,1-age/1200f),radius=Mth.clamp(mark.getFloat("Radius"),.5f,3f)*(1+Math.min(1,age/100f)*.3f);
-            boolean piglin = entity instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin
-                    || entity instanceof dev.ragdoll.forge.entity.RagdollEntity corpse && corpse.piglinSkin();
+            boolean piglin=entity instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin || entity instanceof dev.ragdoll.forge.entity.RagdollEntity corpse && corpse.piglinSkin();
             double pad=skeleton?0:part==0?(piglin?.02:.52):.27;
             if(armored)pad=dev.ragdoll.forge.body.BloodMarks.slot(part)==net.minecraft.world.entity.EquipmentSlot.LEGS?.52:1.02;
             point[axis]=(sign<0?min[axis]-pad:max[axis]+pad)+sign*.018;

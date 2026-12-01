@@ -38,7 +38,7 @@ public final class ClientBlood {
     public static void clear() {DROPS.clear();STAINS.clear();world=null;}
     private static void use(ClientLevel level) {if(world!=level){clear();world=level;}}
     public static void spawn(Net.Blood msg) {
-        if(!dev.ragdoll.forge.BloodOptions.GROUND_BLOOD.get()){clear();return;}
+        if(!dev.ragdoll.forge.FeatureOptions.GROUND_BLOOD.get()) {clear();return;}
         var mc=Minecraft.getInstance();if(mc.level==null || !mc.level.dimension().location().equals(msg.dimension()))return;
         if(!Double.isFinite(msg.x()+msg.y()+msg.z()+msg.vx()+msg.vy()+msg.vz()))return;
         use(mc.level);
@@ -54,7 +54,7 @@ public final class ClientBlood {
         }
     }
     public static void tick(ClientLevel level) {
-        if(!dev.ragdoll.forge.BloodOptions.GROUND_BLOOD.get()){clear();return;}
+        if(!dev.ragdoll.forge.FeatureOptions.GROUND_BLOOD.get()) {clear();return;}
         use(level);
         for(Iterator<Drop> it=DROPS.iterator();it.hasNext();) {
             Drop d=it.next();
@@ -94,7 +94,6 @@ public final class ClientBlood {
         }
     }
     public static void render(RenderLevelStageEvent event) {
-        if(!dev.ragdoll.forge.BloodOptions.GROUND_BLOOD.get()){clear();return;}
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || world==null || Minecraft.getInstance().level!=world)return;
         if(DROPS.isEmpty() && STAINS.isEmpty())return;
         Vec3 camera=event.getCamera().getPosition();Matrix4f matrix=event.getPoseStack().last().pose();

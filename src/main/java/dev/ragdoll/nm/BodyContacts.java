@@ -196,5 +196,10 @@ public final class BodyContacts {
     }
 
     private static V3 vector(double[] v) { return new V3(v[0], v[1], v[2]); }
+    static Bounds sweptBounds(Part[] parts) {
+        Bounds bounds=parts[0].bounds;
+        for(int i=1;i<parts.length;i++)bounds=bounds.union(parts[i].bounds);
+        return bounds;
+    }
 }
 

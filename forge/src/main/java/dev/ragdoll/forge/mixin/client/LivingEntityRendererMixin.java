@@ -1,8 +1,6 @@
 package dev.ragdoll.forge.mixin.client;
 
 import dev.ragdoll.entity.PoseSource;
-import dev.ragdoll.forge.body.BodyManager;
-import dev.ragdoll.forge.client.AnimatedPose;
 import dev.ragdoll.physics.BipedSize;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -30,15 +28,14 @@ public abstract class LivingEntityRendererMixin {
     private void activeragdoll$renderBody(LivingEntity entity, float yaw, float partialTick, PoseStack poseStack,
                                           MultiBufferSource buffers, int light, CallbackInfo ci) {
         ClientBodies.Pose tracked = ClientBodies.get(entity.getId());
-        boolean experimental = BodyManager.animatedLocomotion();
-        boolean animated = tracked == null && experimental && entity.isAlive() && BodyManager.isHost(entity);
-        if (tracked == null && !animated) return;
+        boolean animated=tracked==null && dev.ragdoll.forge.body.BodyManager.animatedLocomotion()
+            && entity.isAlive() && dev.ragdoll.forge.body.HostTypes.eligible(entity);
+        if(tracked==null && !animated)return;
         ci.cancel();
         if (entity.isInvisible()) return;
-        PoseSource physical = animated ? AnimatedPose.base(entity, partialTick)
-                : PoseSource.sized(tracked, entity.isBaby() ? BipedSize.BABY : BipedSize.ADULT);
-        PoseSource pose = CombatPose.apply(physical, tracked, entity, partialTick);
-        if (experimental) pose = AnimatedPose.transition(entity, pose, !animated, partialTick);
+        PoseSource physical = animated ? dev.ragdoll.forge.client.AnimatedPose.base(entity,partialTick) : PoseSource.sized(tracked, entity.isBaby() ? BipedSize.BABY : BipedSize.ADULT);
+        PoseSource pose = animated ? physical : CombatPose.apply(physical, tracked, entity, partialTick);
+        pose=dev.ragdoll.forge.client.AnimatedPose.transition(entity,pose,!animated,partialTick);
         @SuppressWarnings("unchecked")
         LivingEntityRenderer<LivingEntity, ?> self = (LivingEntityRenderer<LivingEntity, ?>) (Object) this;
         ResourceLocation texture = self.getTextureLocation(entity);

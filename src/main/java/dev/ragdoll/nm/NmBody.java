@@ -1476,47 +1476,6 @@ public final class NmBody {
         if (agent != null) { L.nm_agent_destroy(agent); agent = null; }
         if (world != null) { L.nm_world_destroy(world); world = null; }
     }
-   public boolean takeAnimationPose(double[][] current, double[][] previous, float frameSeconds) {
-      if (phase == Phase.DEAD) return false;
-      validateAnimationFrame(current);
-      if (previous != null) validateAnimationFrame(previous);
-      if (!Float.isFinite(frameSeconds) || frameSeconds <= 0 || frameSeconds > 0.25f)
-         throw new IllegalArgumentException("Animation interval must be within (0, 0.25]");
-      float[] nativeCurrent = nativeRigFrames(current);
-      float[] nativePrevious = previous == null ? null : nativeRigFrames(previous);
-      for(float value:nativeCurrent) if(!Float.isFinite(value)) throw new IllegalArgumentException("Animation frame exceeds native range");
-      if (nativePrevious != null) {
-         for (int i = 0; i < nativePrevious.length; i++) {
-            if (!Float.isFinite(nativePrevious[i])) throw new IllegalArgumentException("Previous animation frame exceeds native range");
-            if (i % 7 < 3 && !Float.isFinite((nativeCurrent[i] - nativePrevious[i]) / frameSeconds)) {
-               throw new IllegalArgumentException("Animation velocity exceeds native range");
-            }
-         }
-      }
-      finishStepSupport();cancelNavigationLanding();cancelGetUp();
-      if (leftGrip != null) releaseGrab();
-      stopWalking();releaseIdleArms();
-      nm.check(L.nm_agent_task_stop(agent),"stop animation predecessor");
-      nm.check(L.nm_msg_send_text(agent,world,"stopAllBehaviours"),"release animated behaviours");
-      nm.check(L.nm_agent_keyframe(agent,"fb",0),"release animation keyframes");
-      nm.check(L.nm_agent_follow(agent,"fb",0),"release animation follow");
-      nm.check(L.nm_rig_incoming(rig,agent,null),"clear animation target");
-      nm.check(L.nm_rig_take(rig,agent,nativeCurrent,nativePrevious,
-         previous==null?0:frameSeconds),"take animation pose and momentum");
-      readPose();
-      nm.check(L.nm_agent_task_balance(agent,world,health<140?"WEAK":"*",null),"balance after animation");
-      resetGetUpWait();
-      return true;
-   }
-   private static void validateAnimationFrame(double[][] frame) {
-      if(frame==null || frame.length!=McRig.BONES) throw new IllegalArgumentException("Invalid animation bone count");
-      for(double[] bone:frame) {
-         if(bone==null || bone.length!=7) throw new IllegalArgumentException("Invalid animation bone frame");
-         for(double v:bone) if(!Double.isFinite(v)) throw new IllegalArgumentException("Nonfinite animation frame");
-         double norm=0;for(int i=3;i<7;i++)norm+=bone[i]*bone[i];
-         if(norm<0.99 || norm>1.01) throw new IllegalArgumentException("Animation rotation is not normalized");
-      }
-   }
     private int severedMask;
     private final double[][] detachedOffsets=new double[10][],detachedRotations=new double[10][];
     private boolean crawling;
@@ -1693,5 +1652,39 @@ public final class NmBody {
       nm.check(L.nm_agent_sever(agent,world,nm.map[McRig.PART_BONE[upper]],null,null),"sever limb");
       severedMask|=upper==0?1:(3<<upper);
       readPose();return true;
+   }
+   public boolean takeAnimationPose(double[][] current, double[][] previous, float frameSeconds) {
+      if (phase == Phase.DEAD || severedMask != 0) return false;
+      validateAnimationFrame(current);
+      if (previous != null) validateAnimationFrame(previous);
+      if (!Float.isFinite(frameSeconds) || frameSeconds <= 0 || frameSeconds > 0.25f)
+         throw new IllegalArgumentException("Animation interval must be within (0, 0.25]");
+      float[] nativeCurrent = nativeRigFrames(current);
+      float[] nativePrevious = previous == null ? null : nativeRigFrames(previous);
+      for(float value:nativeCurrent) if(!Float.isFinite(value)) throw new IllegalArgumentException("Animation frame exceeds native range");
+      if(nativePrevious!=null) for(float value:nativePrevious) if(!Float.isFinite(value)) throw new IllegalArgumentException("Previous animation frame exceeds native range");
+      finishStepSupport();cancelNavigationLanding();cancelGetUp();
+      if (leftGrip != null) releaseGrab();
+      stopWalking();releaseIdleArms();
+      nm.check(L.nm_agent_task_stop(agent),"stop animation predecessor");
+      nm.check(L.nm_msg_send_text(agent,world,"stopAllBehaviours"),"release animated behaviours");
+      nm.check(L.nm_agent_keyframe(agent,"fb",0),"release animation keyframes");
+      nm.check(L.nm_agent_follow(agent,"fb",0),"release animation follow");
+      nm.check(L.nm_rig_incoming(rig,agent,null),"clear animation target");
+      nm.check(L.nm_rig_take(rig,agent,nativeCurrent,nativePrevious,
+         previous==null?0:frameSeconds),"take animation pose and momentum");
+      readPose();
+      nm.check(L.nm_agent_task_balance(agent,world,health<140?"WEAK":"*",null),"balance after animation");
+      resetGetUpWait();
+      return true;
+   }
+   private static void validateAnimationFrame(double[][] frame) {
+      if(frame==null || frame.length!=McRig.BONES) throw new IllegalArgumentException("Invalid animation bone count");
+      for(double[] bone:frame) {
+         if(bone==null || bone.length!=7) throw new IllegalArgumentException("Invalid animation bone frame");
+         for(double v:bone) if(!Double.isFinite(v)) throw new IllegalArgumentException("Nonfinite animation frame");
+         double norm=0;for(int i=3;i<7;i++)norm+=bone[i]*bone[i];
+         if(norm<0.99 || norm>1.01) throw new IllegalArgumentException("Animation rotation is not normalized");
+      }
    }
 }

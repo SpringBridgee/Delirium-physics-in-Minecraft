@@ -1,7 +1,7 @@
 package dev.ragdoll.forge.client;
 
 import dev.ragdoll.entity.PoseSource;
-
+import dev.ragdoll.forge.body.HostTypes;
 import dev.ragdoll.nm.McRig;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -23,7 +23,7 @@ public final class AnimatedPose {
 
     public static PoseSource base(LivingEntity entity, float delta) {
         double[] origin={Math.floor(entity.getX()),Math.floor(entity.getY()),Math.floor(entity.getZ())};
-        var size=entity.isBaby()?dev.ragdoll.physics.BipedSize.BABY:dev.ragdoll.physics.BipedSize.ADULT;
+        var size=HostTypes.size(entity);
         double[] state=McRig.renderState(dev.ragdoll.forge.body.AnimationFrames.sample(entity,origin,delta),origin,size);
         return source(state,size);
     }
@@ -37,6 +37,7 @@ public final class AnimatedPose {
     }
 
     public static PoseSource transition(LivingEntity entity,PoseSource target,boolean physical,float delta) {
+        if(ClientBodies.severed(entity.getId())!=0) {STATES.remove(entity);return target;}
         float now=entity.tickCount+delta;
         Transition s=STATES.get(entity);
         if(s==null) {s=new Transition();s.physical=physical;s.start=now-10;STATES.put(entity,s);}

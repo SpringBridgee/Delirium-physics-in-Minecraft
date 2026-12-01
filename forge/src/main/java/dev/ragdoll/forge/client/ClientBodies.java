@@ -86,7 +86,7 @@ public final class ClientBodies {
             p.missingTicks = 0;
             System.arraycopy(p.cur, 0, p.prev, 0, p.cur.length);
             System.arraycopy(p.net, 0, p.cur, 0, p.net.length);
-            if (entity instanceof LivingEntity living) p.tickCombat(living);
+            if (entity instanceof LivingEntity living) { p.tickCombat(living); RunPose.tick(living,p); }
         }
     }
 
@@ -98,6 +98,7 @@ public final class ClientBodies {
     public static void clear() {
         POSES.clear();
         SEVERED.clear();
+        RunPose.clear();
     }
     private static final Map<Integer,Integer> SEVERED=new HashMap<>();
     public static int severed(int id){return SEVERED.getOrDefault(id,0);}

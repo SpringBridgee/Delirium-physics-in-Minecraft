@@ -53,9 +53,9 @@ public final class BodyManager {
     private BodyManager() {}
 
     public static final Set<EntityType<?>> HOST_TYPES = java.util.Collections.unmodifiableSet(new java.util.AbstractSet<>() {
-        public java.util.Iterator<EntityType<?>> iterator() {return new java.util.ArrayList<EntityType<?>>(HostTypes.types()).iterator();}
-        public int size() {return HostTypes.types().size();}
-        public boolean contains(Object type) {return HostTypes.types().contains(type);}
+        public java.util.Iterator<EntityType<?>> iterator() { return new java.util.ArrayList<EntityType<?>>(HostTypes.types()).iterator(); }
+        public int size() { return HostTypes.types().size(); }
+        public boolean contains(Object type) { return HostTypes.types().contains(type); }
     });
     // impulses in N s (kg m/s). The guide: 60 is a solid shove, 200 knocks most people down.
     public static final double PUNCH_BASE = 45, PUNCH_PER_DAMAGE = 7, SPRINT_BONUS = 40;
@@ -234,6 +234,10 @@ public final class BodyManager {
                     || !(projectile.getOwner() instanceof Mob mob)) return;
             Host host = ACTIVE.get(mob);
             if (host != null && host.combatPoseAllowed()) host.lastRangedShot = level.getGameTime();
+            else if(host==null && animatedLocomotion() && isHost(mob)) {
+                AnimationCombat.shot(mob);
+                dev.ragdoll.forge.net.Net.toTracking(mob,new dev.ragdoll.forge.net.Net.Shot(mob.getId()));
+            }
         });
         bus.addListener((LevelEvent.Unload event) -> {
             if (event.getLevel() instanceof ServerLevel level) GUN_HITS.discard(level);
@@ -247,11 +251,7 @@ public final class BodyManager {
             }
         });
         bus.addListener((ExplosionEvent.Detonate event) -> {
-            if (event.getLevel() instanceof ServerLevel level) {
-                var explosion = event.getExplosion();
-                float radius = ((dev.ragdoll.forge.mixin.ExplosionAccessor) explosion).activeragdoll$radius();
-                onDetonate(level, explosion.getPosition(), radius, event.getAffectedEntities());
-            }
+            if (event.getLevel() instanceof ServerLevel level) onDetonate(level, event.getExplosion().getPosition(), ((dev.ragdoll.forge.mixin.ExplosionAccessor)event.getExplosion()).activeragdoll$radius(), event.getAffectedEntities());
         });
         bus.addListener((TickEvent.LevelTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END && event.level instanceof ServerLevel level) tickWorld(level);
@@ -264,7 +264,7 @@ public final class BodyManager {
             if (entity instanceof Mob mob && isHost(mob) && mob.isAlive()) {
                 try {
                     Host h = animatedLocomotion() ? ACTIVE.get(mob) : ensure(mob, player.serverLevel(), true);
-                    if (h != null) BodyIO.sendState(mob, h.body.renderState(), player, h.combatPoseAllowed(), h.rangedShotAge());
+                    if (h != null) BodyIO.sendState(mob.getId(), h.body.renderState(), player, h.combatPoseAllowed(), h.rangedShotAge());
                 } catch (RuntimeException e) {
                     RagdollForge.LOG.error("Could not start physical rendering for {}", mob, e);
                 }
@@ -352,11 +352,16 @@ public final class BodyManager {
         NmBody body = NmBody.takeOver(nm, feet, mob.yBodyRot, mob.walkAnimation.position(),
                 locomotion ? 0 : mob.walkAnimation.speed(), armPitch, new double[]{v.x * 20, vy * 20, v.z * 20},
                 BodyIO.collectTerrain(level, feet), mob.isBaby() ? BipedSize.BABY : BipedSize.ADULT);
-        body.health = nmHealth(mob);
-        if(animatedLocomotion()) {
-            try {body.takeAnimationPose(AnimationFrames.sample(mob,body.origin,1),AnimationFrames.sample(mob,body.origin,0),NmBody.DT);}
-            catch(RuntimeException | LinkageError error){body.destroy();throw error;}
+        if(animatedLocomotion() && mob.getPersistentData().getInt(Dismemberment.KEY)==0) {
+            try {
+                body.takeAnimationPose(AnimationFrames.sample(mob,body.origin,1),
+                    AnimationFrames.sample(mob,body.origin,0),NmBody.DT);
+            } catch(RuntimeException | LinkageError failure) {
+                body.destroy();
+                throw failure;
+            }
         }
+        body.health = nmHealth(mob);
         body.setStrength(1 + 0.6 * mob.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE));
         h = new Host(mob, body);
         h.locomotion = locomotion;
@@ -467,10 +472,7 @@ public final class BodyManager {
                 if (mob.getPersistentData().getInt(Dismemberment.KEY)!=0 || mob.isOnFire() || longFall(level, mob, mob.getDeltaMovement().y) || threat != null) {
                     Host h = ensure(mob, level);
                     if (h != null && threat != null) h.vehicle = threat.entity();
-                } else if (!animatedLocomotion() && mob.tickCount >= WALK_RETRY.getOrDefault(mob, 0)
-                        && (HostEnvironment.walking(mob) || (mob.onGround() && bowTarget(mob) != null))) {
-                    ensure(mob, level, true);
-                }
+                } else if (HostTypes.profile(mob).autoWalkingTakeover() && !animatedLocomotion() && mob.tickCount >= WALK_RETRY.getOrDefault(mob,0) && (HostEnvironment.walking(mob) || mob.onGround() && bowTarget(mob)!=null)) {ensure(mob,level,true);}
             } catch (RuntimeException e) {
                 RagdollForge.LOG.error("Could not take over {}", mob, e);
                 WALK_RETRY.put(mob, mob.tickCount + 60);
@@ -662,7 +664,7 @@ public final class BodyManager {
             if (h.riseFeet != null) mob.setOnGround(true);
         }
         updateRecovery(level, h, hips);
-        if(canReturnToAnimation(h,bodyContact,vehicle!=null))return false;
+        if (canReturnToAnimation(h,bodyContact,vehicle!=null)) return false;
         h.lastFeet = mob.position();
         BodyIO.sendState(mob, b.renderState(), h.combatPoseAllowed() && !yieldMovement && !bodyContact, h.rangedShotAge());
         return true;
@@ -1088,7 +1090,7 @@ public final class BodyManager {
         if (!attacker.isAlive() || !isHost(attacker) || !(attacker.level() instanceof ServerLevel level)) return;
         Host h = ACTIVE.get(attacker);
         try {
-            if (h == null && !animatedLocomotion()) h = ensure(attacker, level, true);
+            if (h==null && !animatedLocomotion()) h=ensure(attacker,level,true);
             if (h == null) return;
             NmBody b = h.body;
             if (!h.locomotion || h.air != Air.NONE || b.phase != NmBody.Phase.ACTIVE || b.navigationLanding()
@@ -1211,6 +1213,7 @@ public final class BodyManager {
             double[] e = {eye.x, eye.y, eye.z}, l = {look.x, look.y, look.z};
             double[] state = b.renderState();
             b.meleeWithoutGuard(e, l, k);
+            Bleeding.impact(owner,b,Wounds.entry(state,e,l,6,b.size()),amount,BloodMarks.kind(source));
             if (attacker instanceof LivingEntity living) {
                 int knockback = EnchantmentHelper.getKnockbackBonus(living);
                 if (knockback > 0) {
@@ -1219,7 +1222,6 @@ public final class BodyManager {
                     applyEnchantmentPush(b, enchantmentPush(owner, direction, knockback * MELEE_KNOCKBACK_SPEED));
                 }
             }
-            Bleeding.impact(owner,b,Wounds.entry(state,e,l,6,b.size()),amount,BloodMarks.kind(source));
             if (owner.level() instanceof ServerLevel sw) Wounds.bleedAt(sw, state, e, l, b.lastHit, 0.4, b.size());
         }
     }
@@ -1235,6 +1237,8 @@ public final class BodyManager {
      * blast's smaller damage, so vanilla never applies it (and TACZ's blast barely knocks anything back, the push
      * TNT's throw rides on).
      */
+    static void onDetonate(ServerLevel level, Vec3 at, List<Entity> affected) { onDetonate(level,at,4,affected); }
+
     static void onDetonate(ServerLevel level, Vec3 at, float radius, List<Entity> affected) {
         double[] center = {at.x, at.y, at.z};
         for (Entity e : affected) {
@@ -1251,7 +1255,7 @@ public final class BodyManager {
                     body.cancelGetUp();
                 }
                 if (body == null) continue;
-                Dismemberment.blast(e, body, at, radius);
+                Dismemberment.blast(e,body,at,radius);
                 body.explosion(center, BLAST_RADIUS, BLAST_SPEED);
                 BLASTED.put(e, level.getGameTime());
             } catch (RuntimeException ex) {
@@ -1322,7 +1326,9 @@ public final class BodyManager {
         double[] from = HostEnvironment.xyz(back), dir = HostEnvironment.xyz(velocity);
         double[] state = body.renderState();
         body.shot(from, dir, health, velocity.length() * ARROW_PUSH_PER_SPEED, isHost(owner));
-        if (stickArrow) Wounds.addArrow(owner, state, from, dir, body.size());
+        Wounds.Entry contact=Wounds.entry(state,from,dir,12,body.size());
+        if (stickArrow && contact!=null) Wounds.addArrow(owner, contact);
+        Bleeding.impact(owner,body,contact,4,stickArrow?"arrow":"blood");
         if (owner.level() instanceof ServerLevel world) Wounds.bleedAt(world, state, from, dir, body.lastHit, 1.0, body.size());
     }
 
@@ -1359,7 +1365,7 @@ public final class BodyManager {
                 continue;
             }
             try {
-                for (GunHits.Batch batch : entry.getValue().batches()) applyGunBatch(level, target, body, batch, health, living);
+                for (GunHits.Batch batch : entry.getValue().batches()) applyGunBatch(level, body, batch, health, living, target);
             } catch (RuntimeException e) {
                 RagdollForge.LOG.error("Could not apply gun hits to {}", target, e);
                 if (h != null) release(h);
@@ -1367,7 +1373,7 @@ public final class BodyManager {
         }
     }
 
-    private static void applyGunBatch(ServerLevel level, Entity target, NmBody body, GunHits.Batch batch, double health, boolean living) {
+    private static void applyGunBatch(ServerLevel level, NmBody body, GunHits.Batch batch, double health, boolean living, Entity target) {
         Tacz.Profile gun = batch.profile();
         double[] state = body.renderState();
         double[] hips = body.hipsMc();
@@ -1416,18 +1422,16 @@ public final class BodyManager {
         for (int i = 0; i < rays.size(); i++) {
             GunHits.Pellet pellet = batch.pellets().get(i);
             Vec3 direction = pellet.direction();
-            ProjectileContact contact = pellet.contact();
-            if (contact != null) {
-                Bleeding.gunHit(target, body, contact.part(), HostEnvironment.xyz(contact.position()), pellet.damage());
-                Vec3 at = contact.position().subtract(direction.scale(0.04));
+            Wounds.Entry mark=pellet.contact()==null?null:Wounds.entry(state,HostEnvironment.xyz(pellet.contact().position().subtract(direction.scale(.08))),HostEnvironment.xyz(direction),.2,body.size());
+            if(mark==null) {double[] ray=rays.get(i); mark=Wounds.entry(state,new double[]{ray[0],ray[1],ray[2]},HostEnvironment.xyz(direction),12,body.size());}
+            Bleeding.gunHit(target,body,mark,pellet.damage());
+            if (pellet.contact() != null) {
+                Vec3 at = pellet.contact().position().subtract(direction.scale(0.04));
                 Wounds.bleed(level, HostEnvironment.xyz(at), HostEnvironment.xyz(direction), strength);
             } else {
                 double[] r = rays.get(i);
-                double[] from = {r[0], r[1], r[2]};
-                double[] ray = HostEnvironment.xyz(direction);
-                Wounds.Entry mark = Wounds.entry(state, from, ray, 12, body.size(), slimProjectileBody(target));
-                if (mark != null) Bleeding.gunHit(target, body, mark.part(), mark.world(), pellet.damage());
-                Wounds.bleedAt(level, state, from, ray, body.lastHit, strength, body.size());
+                Wounds.bleedAt(level, state, new double[]{r[0], r[1], r[2]}, HostEnvironment.xyz(direction),
+                        body.lastHit, strength, body.size());
             }
         }
         if (DEBUG_GUNS) {
@@ -1525,21 +1529,21 @@ public final class BodyManager {
       if(entity instanceof RagdollEntity corpse && corpse.physicsBody()!=null)return corpse.physicsBody().renderState();
       if(entity instanceof Mob mob && isHost(mob))return dev.ragdoll.nm.McRig.renderState(
          dev.ragdoll.nm.McRig.bipedPose(new double[]{0,0,.75},mob.yBodyRot,mob.walkAnimation.position(),mob.walkAnimation.speed(),0),
-         new double[]{mob.getX(),mob.getY(),mob.getZ()},mob.isBaby()?dev.ragdoll.physics.BipedSize.BABY:dev.ragdoll.physics.BipedSize.ADULT);
+         new double[]{mob.getX(),mob.getY(),mob.getZ()},HostTypes.size(mob));
       return null;
    }
-    private static boolean canReturnToAnimation(Host h,boolean contact,boolean vehicle) {
-        return animatedLocomotion() && h.body.severedMask() == 0 && h.locomotion && !h.burning && !h.bracing && h.air==Air.NONE
-            && h.handSupport == null && !vehicle && !contact && h.mob.hurtTime == 0 && h.mob.onGround()
-            && h.attackSwingUntil == 0 && !h.body.usingStepSupport() && !h.body.navigationLanding()
-            && !h.mob.isInWater() && !h.mob.onClimbable() && h.body.uprightAt(h.mob.getY()) && !h.body.fallen();
-    }
-    public static boolean animatedLocomotion() {
-        return dev.ragdoll.forge.AnimationOptions.SERVER.isLoaded() && dev.ragdoll.forge.AnimationOptions.ENABLED.get();
-    }
-
-    public static boolean detachedContactsSupported() {
-        NmSystem system = nm();
-        return system != null && system.detachedContactsSupported;
-    }
+   private static boolean canReturnToAnimation(Host h, boolean contact, boolean vehicle) {
+      return animatedLocomotion() && h.locomotion && h.body.severedMask()==0 && !h.burning && !h.bracing && h.air==Air.NONE
+         && h.handSupport==null && !vehicle && !contact && h.mob.hurtTime==0
+         && h.mob.onGround() && h.body.uprightAt(h.mob.getY()) && !h.body.fallen()
+         && !h.mob.getPersistentData().contains(Bleeding.KEY);
+   }
+    /** Experimental; enable on both client and server. Default retains upstream physical walking. */
+    public static boolean animatedLocomotion() {return dev.ragdoll.forge.FeatureOptions.SERVER.isLoaded() && dev.ragdoll.forge.FeatureOptions.ANIMATED_LOCOMOTION.get();}
+   public static boolean physicallyUpright(Mob mob) {
+      Host h = ACTIVE.get(mob);
+      return h != null && h.body.finite() && !h.body.fallen()
+         && h.body.headMc()[1] - h.body.hipsMc()[1] > 0.4 * h.body.size().body;
+   }
+    public static boolean detachedContactsSupported() { NmSystem system=nm(); return system!=null && system.detachedContactsSupported; }
 }

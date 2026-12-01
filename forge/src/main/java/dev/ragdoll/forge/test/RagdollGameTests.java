@@ -790,4 +790,143 @@ public final class RagdollGameTests {
       helper.assertTrue(!dev.ragdoll.forge.body.BloodSurface.supported(level,center,null),"removed floor retained blood support");
       helper.succeed();
    }
+
+    @GameTest(template="empty5x5",timeoutTicks=120,batch="enabled_features")
+   public static void splashesStainArmorWithoutStartingPhysics(GameTestHelper helper) {
+      Zombie zombie=zombieOnFloor(helper);
+      zombie.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE));
+      helper.runAfterDelay(3,()->{
+         Vec3 from=zombie.position().add(0,1.15,-1.2);
+         dev.ragdoll.forge.body.BloodSplashes.burst(helper.getLevel(),new double[]{from.x,from.y,from.z},new double[]{0,.04,.4},8,42);
+         helper.assertTrue(!zombie.getPersistentData().getList(dev.ragdoll.forge.body.BloodMarks.KEY,10).isEmpty(),"splash did not stain target");
+         helper.assertTrue(!BodyManager.hasBody(zombie),"cosmetic splash activated physics");
+         var armor=zombie.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST);
+         helper.assertTrue(armor.hasTag() && !armor.getTag().getList(dev.ragdoll.forge.body.BloodMarks.KEY,10).isEmpty(),"armor did not retain stain");
+         var saved=armor.save(new net.minecraft.nbt.CompoundTag());
+         helper.assertTrue(net.minecraft.world.item.ItemStack.of(saved).getTag().contains(dev.ragdoll.forge.body.BloodMarks.KEY),"armor save lost blood");
+         zombie.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE));
+         var clean=zombie.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST);
+         helper.assertTrue(!clean.hasTag() || !clean.getTag().contains(dev.ragdoll.forge.body.BloodMarks.KEY),"clean replacement inherited blood");
+         zombie.getPersistentData().remove(dev.ragdoll.forge.body.BloodMarks.KEY);
+         BlockPos wall=BlockPos.containing(zombie.position().add(0,1,-1));
+         helper.getLevel().setBlockAndUpdate(wall,Blocks.STONE.defaultBlockState());
+         dev.ragdoll.forge.body.BloodSplashes.burst(helper.getLevel(),new double[]{from.x,from.y,from.z},new double[]{0,.04,.4},8,42);
+         helper.assertTrue(!zombie.getPersistentData().contains(dev.ragdoll.forge.body.BloodMarks.KEY),"blood crossed wall");
+         helper.succeed();
+      });
+   }
+
+    @GameTest(template="empty5x5",timeoutTicks=120)
+   public static void livingWoundsExpireWithoutPhysics(GameTestHelper helper) {
+      Zombie zombie=zombieOnFloor(helper);
+      dev.ragdoll.forge.body.BloodMarks.add(zombie,1,new double[]{0,-.3,-.125},1,false,"slash");
+      var marks=zombie.getPersistentData().getList(dev.ragdoll.forge.body.BloodMarks.KEY,10);
+      marks.getCompound(0).putLong("Born",helper.getLevel().getGameTime()-2401);
+      helper.runAfterDelay(25,()->{
+         helper.assertTrue(!zombie.getPersistentData().contains(dev.ragdoll.forge.body.BloodMarks.KEY),"expired wound survived living tick cleanup");
+         helper.assertTrue(!BodyManager.hasBody(zombie),"wound cleanup created physics");
+         helper.succeed();
+      });
+   }
+
+    @GameTest(template="empty5x5",timeoutTicks=120,batch="enabled_features")
+   public static void babyZombieKeepsSizeAndSeveredArmAfterDeath(GameTestHelper helper) {
+      Zombie zombie = zombieOnFloor(helper);
+      zombie.setBaby(true);
+      helper.runAfterDelay(3, () -> BodyManager.shoveNear(helper.getLevel(), zombie.position(), new Vec3(0,0,1), 0, zombie.getEyePosition().add(0,0,3)));
+      helper.runAfterDelay(10, () -> {
+         helper.assertTrue(BodyManager.hasBody(zombie), "baby zombie did not acquire physics");
+         helper.assertTrue(BodyManager.physicallyUpright(zombie), "baby standing thresholds are adult sized");
+         helper.assertTrue(dev.ragdoll.forge.body.Dismemberment.cut(zombie, 2), "baby arm did not detach");
+         helper.assertTrue(zombie.getPersistentData().getList(dev.ragdoll.forge.body.Bleeding.KEY,10).size()==2,
+            "severing did not create wounds on both sides");
+         zombie.hurt(helper.getLevel().damageSources().genericKill(), 1000);
+      });
+      helper.runAfterDelay(30, () -> {
+         var corpses = helper.getLevel().getEntitiesOfClass(RagdollEntity.class,
+            new AABB(helper.absolutePos(BlockPos.ZERO)).inflate(7), corpse -> corpse.isCorpse()
+               && corpse.getPersistentData().hasUUID("RagdollSource")
+               && corpse.getPersistentData().getUUID("RagdollSource").equals(zombie.getUUID()));
+         helper.assertTrue(!corpses.isEmpty(), "baby left no corpse");
+         RagdollEntity corpse = corpses.get(0);
+         helper.assertTrue(corpse.size() == dev.ragdoll.physics.BipedSize.BABY, "corpse lost baby metadata");
+         helper.assertTrue(corpse.physicsBody().size() == corpse.size(), "corpse physics size differs");
+         helper.assertTrue(corpse.physicsBody().severedMask() == 12, "corpse reattached missing arm");
+         helper.assertTrue(corpse.getPersistentData().getList(dev.ragdoll.forge.body.BloodMarks.KEY,10).size()>=2,"corpse lost body blood marks");
+         helper.assertTrue(corpse.physicsBody().finite(), "baby corpse became nonfinite");
+         helper.assertTrue(!corpse.getPersistentData().getList(dev.ragdoll.forge.body.Bleeding.KEY,10).isEmpty(),
+            "bleeding stopped on death");
+         var tag=new net.minecraft.nbt.CompoundTag();
+         helper.assertTrue(corpse.save(tag), "corpse refused persistence");
+         double[] before=corpse.physicsBody().renderState();
+         RagdollEntity restored=new RagdollEntity(dev.ragdoll.forge.RagdollForge.RAGDOLL.get(),helper.getLevel());
+         restored.load(tag);
+         corpse.discard();
+         restored.tick();
+         helper.assertTrue(restored.physicsBody()!=null, "saved corpse did not restore its native body");
+         helper.assertTrue(restored.size()==dev.ragdoll.physics.BipedSize.BABY, "saved corpse became adult");
+         helper.assertTrue(restored.physicsBody().severedMask()==12, "saved corpse reattached arm");
+         helper.assertTrue(restored.getPersistentData().getList(dev.ragdoll.forge.body.BloodMarks.KEY,10).size()>=2,"saved corpse lost body blood marks");
+         helper.assertTrue(!restored.getPersistentData().getList(dev.ragdoll.forge.body.Bleeding.KEY,10).isEmpty(),
+            "saved corpse lost bleeding wounds");
+         double[] after=restored.physicsBody().renderState();
+         for(int i=0;i<before.length;i++) helper.assertTrue(Math.abs(before[i]-after[i])<0.001,"corpse pose changed on reload at "+i);
+         restored.discard();
+         helper.succeed();
+      });
+   }
+
+    @GameTest(template="empty5x5",timeoutTicks=120,batch="enabled_features")
+   public static void babyPiglinKeepsSizeAndSeveredArmAfterDeath(GameTestHelper helper) {
+      for (int x=0;x<5;x++) for(int z=0;z<5;z++) helper.setBlock(new BlockPos(x,0,z),Blocks.STONE);
+      var zombie=helper.spawn(EntityType.PIGLIN,new BlockPos(2,1,2));
+      zombie.setNoAi(true); zombie.setImmuneToZombification(true); zombie.setPersistenceRequired();
+      zombie.setBaby(true);
+      helper.runAfterDelay(3, () -> BodyManager.shoveNear(helper.getLevel(), zombie.position(), new Vec3(0,0,1), 0, zombie.getEyePosition().add(0,0,3)));
+      helper.runAfterDelay(10, () -> {
+         helper.assertTrue(BodyManager.hasBody(zombie), "baby piglin did not acquire physics");
+         helper.assertTrue(BodyManager.physicallyUpright(zombie), "baby standing thresholds are adult sized");
+         helper.assertTrue(dev.ragdoll.forge.body.Dismemberment.cut(zombie, 2), "baby arm did not detach");
+         zombie.hurt(helper.getLevel().damageSources().genericKill(), 1000);
+      });
+      helper.runAfterDelay(30, () -> {
+         var corpses = helper.getLevel().getEntitiesOfClass(RagdollEntity.class,
+            new AABB(helper.absolutePos(BlockPos.ZERO)).inflate(7), corpse -> corpse.isCorpse()
+               && corpse.getPersistentData().hasUUID("RagdollSource")
+               && corpse.getPersistentData().getUUID("RagdollSource").equals(zombie.getUUID()));
+         helper.assertTrue(!corpses.isEmpty(), "baby left no corpse");
+         RagdollEntity corpse = corpses.get(0);
+         helper.assertTrue(corpse.size() == dev.ragdoll.physics.BipedSize.BABY, "corpse lost baby metadata");
+         helper.assertTrue(corpse.physicsBody().size() == corpse.size(), "corpse physics size differs");
+         helper.assertTrue(corpse.physicsBody().severedMask() == 12, "corpse reattached missing arm");
+         helper.assertTrue(corpse.physicsBody().finite(), "baby corpse became nonfinite");
+         var tag=new net.minecraft.nbt.CompoundTag();
+         helper.assertTrue(corpse.save(tag), "corpse refused persistence");
+         double[] before=corpse.physicsBody().renderState();
+         RagdollEntity restored=new RagdollEntity(dev.ragdoll.forge.RagdollForge.RAGDOLL.get(),helper.getLevel());
+         restored.load(tag);
+         corpse.discard();
+         restored.tick();
+         helper.assertTrue(restored.physicsBody()!=null, "saved corpse did not restore its native body");
+         helper.assertTrue(restored.size()==dev.ragdoll.physics.BipedSize.BABY, "saved corpse became adult");
+         helper.assertTrue(restored.physicsBody().severedMask()==12, "saved corpse reattached arm");
+         double[] after=restored.physicsBody().renderState();
+         for(int i=0;i<before.length;i++) helper.assertTrue(Math.abs(before[i]-after[i])<0.001,"corpse pose changed on reload at "+i);
+         restored.discard();
+         helper.succeed();
+      });
+   }
+    private static boolean previousSevering,previousSplashes;
+    @net.minecraft.gametest.framework.BeforeBatch(batch="enabled_features")
+    public static void enableOptionalFeatures(net.minecraft.server.level.ServerLevel level) {
+        previousSevering=dev.ragdoll.forge.FeatureOptions.DISMEMBERMENT.get();
+        previousSplashes=dev.ragdoll.forge.FeatureOptions.NEARBY_SPLASHES.get();
+        dev.ragdoll.forge.FeatureOptions.DISMEMBERMENT.set(true);
+        dev.ragdoll.forge.FeatureOptions.NEARBY_SPLASHES.set(true);
+    }
+    @net.minecraft.gametest.framework.AfterBatch(batch="enabled_features")
+    public static void restoreOptionalFeatures(net.minecraft.server.level.ServerLevel level) {
+        dev.ragdoll.forge.FeatureOptions.DISMEMBERMENT.set(previousSevering);
+        dev.ragdoll.forge.FeatureOptions.NEARBY_SPLASHES.set(previousSplashes);
+    }
 }
