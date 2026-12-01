@@ -26,6 +26,7 @@ final class GunHits {
         final Tacz.Profile profile;
         final List<Pellet> pellets = new ArrayList<>();
         final Set<Integer> bullets = new HashSet<>();
+        final Map<Integer, Integer> pelletByBullet = new java.util.HashMap<>();
         /** These bullets killed the host: they land on its fresh corpse with their full push. */
         boolean killing;
 
@@ -51,10 +52,10 @@ final class GunHits {
         Batch batch = PENDING.computeIfAbsent(target, t -> new Batch(Tacz.profile(bullet)));
         if (!batch.bullets.add(bullet.getId())) {
             // TACZ's second damage call for the same bullet: just its share of the damage
-            for (int i = batch.pellets.size() - 1; i >= 0; i--) {
+            Integer i = batch.pelletByBullet.get(bullet.getId());
+            if (i != null) {
                 Pellet p = batch.pellets.get(i);
                 batch.pellets.set(i, new Pellet(p.from, p.dir, p.damage + damage, p.headshot));
-                break;
             }
             return;
         }
@@ -67,6 +68,7 @@ final class GunHits {
         Vec3 dir = v.normalize();
         // start a little behind the bullet: at a high speed it may already be inside the body
         Vec3 from = bullet.position().subtract(dir.scale(1.5));
+        batch.pelletByBullet.put(bullet.getId(), batch.pellets.size());
         batch.pellets.add(new Pellet(new double[]{from.x, from.y, from.z}, new double[]{dir.x, dir.y, dir.z},
                 damage, Tacz.headshot(bullet)));
     }
@@ -80,6 +82,8 @@ final class GunHits {
         if (into == null) PENDING.put(to, b);
         else {
             into.killing = true;
+            int offset = into.pellets.size();
+            b.pelletByBullet.forEach((id, index) -> into.pelletByBullet.put(id, offset + index));
             into.pellets.addAll(b.pellets);
             into.bullets.addAll(b.bullets);
         }
