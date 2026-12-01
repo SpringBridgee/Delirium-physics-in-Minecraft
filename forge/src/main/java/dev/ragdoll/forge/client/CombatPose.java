@@ -25,6 +25,9 @@ public final class CombatPose {
    public static void shot(LivingEntity entity) { SHOTS.put(entity,entity.level().getGameTime()); dev.ragdoll.forge.body.AnimationCombat.shot(entity); }
    public static void clear() { SHOTS.clear(); MOTIONS.clear(); dev.ragdoll.forge.body.AnimationCombat.clear(); }
    public static PoseSource apply(PoseSource physics,ClientBodies.Pose tracked,LivingEntity entity,float partialTick) {
+      if (dev.ragdoll.forge.body.BodyManager.unarmedZombie(entity)) {
+         MOTIONS.remove(entity); SHOTS.remove(entity); return physics;
+      }
       if(tracked==null ? !dev.ragdoll.forge.body.BodyManager.animatedLocomotion() : !tracked.combatAllowed) {
          MOTIONS.remove(entity);return physics;
       }

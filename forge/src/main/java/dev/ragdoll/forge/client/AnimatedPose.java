@@ -37,6 +37,9 @@ public final class AnimatedPose {
     }
 
     public static PoseSource transition(LivingEntity entity,PoseSource target,boolean physical,float delta) {
+        // The incoming physics pose is also the authoritative hit geometry. A visual-only
+        // blend here would draw limbs outside it for several ticks after every impact.
+        if (physical) { STATES.remove(entity); return target; }
         if(ClientBodies.severed(entity.getId())!=0) {STATES.remove(entity);return target;}
         float now=entity.tickCount+delta;
         Transition s=STATES.get(entity);

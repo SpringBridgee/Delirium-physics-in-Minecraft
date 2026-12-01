@@ -46,7 +46,8 @@ public final class NmBody {
     private int idleArmTicks;
     /** Where the arms aim (MC world), or null; and whether the aiming hold is on. */
     private double[] aimMc, faceMc;
-    private boolean aimHeld;
+    private boolean aimHeld, reaching;
+    private int reachStrikeUntil;
     private final float[] gripParts = new float[21 * 7];
     private double[] leftGrip, rightGrip;
     private boolean ledgeCaught;
@@ -403,10 +404,10 @@ public final class NmBody {
         if (aimingNow()) {
             if (idleArmTicks > 0) releaseIdleArms();
             // Only the arms' muscles get targets; the spine and legs stay with the balancer.
-            nm.check(L.nm_agent_hold(agent, "ua", 14, 1, 1), "hold the arms up to aim");
+            nm.check(L.nm_agent_hold(agent, "ua", reaching ? (ticks < reachStrikeUntil ? 11 : 7) : 14, 1, 1), "hold the arms up to aim");
             nm.check(L.nm_agent_follow(agent, "ua", 1), "aim the arms");
             double[] aim = dirToNm(M.sub(aimMc, chestMc()));
-            nm.check(L.nm_rig_incoming(rig, agent, nativeRigFrames(McRig.aimingArms(bones, aim))), "set the aiming arm pose");
+            nm.check(L.nm_rig_incoming(rig, agent, nativeRigFrames(reaching ? McRig.reachingArms(bones, aim) : McRig.aimingArms(bones, aim))), "set the aiming arm pose");
             aimHeld = true;
         } else if (allowIdleArms && phase == Phase.ACTIVE && !bodyContact && stairGait == null
                 && landingFrom == null && leftGrip == null && settledStanding() && !taskRunning() && movingSlowly(0.30)) {
@@ -447,7 +448,18 @@ public final class NmBody {
      * null lowers them. Only while standing or walking on its own: falls, stairs, landings and grabs come first.
      */
     public void aimAt(double[] targetMc) {
+        reaching = false;
         aimMc = targetMc == null ? null : targetMc.clone();
+    }
+
+    public void reachAt(double[] targetMc) {
+        aimAt(targetMc);
+        reaching = targetMc != null;
+    }
+
+    public void strikeReach(double[] targetMc) {
+        reachAt(targetMc);
+        reachStrikeUntil = ticks + 6;
     }
 
     public boolean aiming() { return aimHeld; }
@@ -1716,6 +1728,32 @@ public final class NmBody {
       severedMask|=upper==0?1:(3<<upper);
       readPose();return true;
    }
+   /** Entity animation can switch clips in one tick; that discontinuity is not a physical impulse. */
+   public boolean takeLocomotionPose(double[][] current, double[][] previous, float frameSeconds, double[] motion) {
+      if (motion == null || motion.length != 3) throw new IllegalArgumentException("Invalid locomotion velocity");
+      for (double value : motion) if (!Double.isFinite(value)) throw new IllegalArgumentException("Nonfinite locomotion velocity");
+      if (!takeAnimationPose(current, previous, frameSeconds)) return false;
+      int parts = fitted.contactShapes().length;
+      float[] transforms = new float[parts * 7], states = new float[parts * 13], angular = new float[3];
+      nm.check(L.nm_agent_get_part_transforms(agent, transforms, parts), "handoff transforms");
+      double[] centreMotion = dirToNm(motionMc()), rootMotion = dirToNm(motion);
+      for (int i = 0; i < parts; i++) {
+         int at = i * 13;
+         System.arraycopy(transforms, i * 7, states, at, 7);
+         nm.check(L.nm_agent_get_part_velocity(agent, i, velocity, angular), "handoff limb velocity");
+         double[] relative = M.sub(new double[]{velocity[0], velocity[1], velocity[2]}, centreMotion);
+         double linearScale = Math.min(1, 3 * size.body / Math.max(1e-9, M.len(relative)));
+         double spinScale = Math.min(1, 8 / Math.max(1e-9, Math.sqrt(angular[0]*angular[0]+angular[1]*angular[1]+angular[2]*angular[2])));
+         for (int axis = 0; axis < 3; axis++) {
+            states[at + 7 + axis] = (float)(rootMotion[axis] + relative[axis] * linearScale);
+            states[at + 10 + axis] = (float)(angular[axis] * spinScale);
+         }
+      }
+      nm.check(L.nm_agent_set_part_states(agent, states, parts), "limit animation discontinuities");
+      kick(M.sub(motion, motionMc()));
+      return true;
+   }
+
    public boolean takeAnimationPose(double[][] current, double[][] previous, float frameSeconds) {
       if (phase == Phase.DEAD || severedMask != 0) return false;
       validateAnimationFrame(current);

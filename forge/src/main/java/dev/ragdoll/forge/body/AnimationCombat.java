@@ -17,6 +17,7 @@ public final class AnimationCombat {
 
     public static void apply(double[][] pose,LivingEntity entity,float delta,double bodyYaw) {
         if(!(entity instanceof Mob mob))return;
+        if (BodyManager.unarmedZombie(entity)) return;
         ItemStack weapon=entity.isUsingItem()?entity.getUseItem():entity.getMainHandItem();
         boolean left=entity.getMainArm()==HumanoidArm.LEFT;
         if(entity.isUsingItem() && entity.getUsedItemHand()==net.minecraft.world.InteractionHand.OFF_HAND)left=!left;
