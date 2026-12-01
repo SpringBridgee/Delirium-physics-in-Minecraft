@@ -65,10 +65,17 @@ gta=nm/numbers.kv
 ## Forge settings
 
 Open Active Ragdoll's mod settings to control ground blood, body blood, armor blood and wound textures on your client.
+The **Blood style** setting also appears as `bloodStyle` in `config/activeragdoll-client.toml`.
+`DETAILED` is the default. `PIXEL` uses blocky stains and droplets. Fresh wounds spread quickly at first, then
+some leave a short trail down the body's surface according to world gravity.
 The server controls whether sprays can stain nearby entities through `nearbySplashes` in the world's
 `serverconfig/activeragdoll-server.toml`. It defaults to off.
 
 Experimental animated locomotion defaults to off. In a singleplayer world, use the mod settings to enable it.
+This mode synchronizes the walk cycle and body yaw for the animated pose used by projectile hit detection.
+Unarmed zombies within six blocks of their target use the physical rig to reach with both arms.
+The world setting `turnStyle` in `serverconfig/activeragdoll-animation-server.toml` selects how physical walkers
+turn. `PHYSICAL` uses the balance task and `COORDINATED` (default) rotates the pose together.
 On a dedicated server, set `animatedLocomotion` in `serverconfig/activeragdoll-animation-server.toml`.
 It uses the animated gait for ordinary movement and hands off to physics on impact.
 

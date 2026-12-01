@@ -1,6 +1,7 @@
 package dev.ragdoll.forge.mixin.client;
 
 import dev.ragdoll.forge.client.ClientBodies;
+import dev.ragdoll.forge.body.BodyManager;
 import dev.ragdoll.forge.entity.RagdollEntity;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.AbstractArrow;
@@ -16,8 +17,7 @@ abstract class ArrowPredictionMixin {
         // The server sweeps the physical parts. Predicting a hit on the old box makes vanilla
         // call hurt() on the client, where it returns false and reverses the arrow.
         if (((AbstractArrow) (Object) this).level().isClientSide
-                && (target instanceof RagdollEntity || ClientBodies.get(target.getId()) != null
-                    || dev.ragdoll.forge.body.BodyManager.animatedLocomotion() && dev.ragdoll.forge.body.HostTypes.eligible(target))) {
+                && (target instanceof RagdollEntity || ClientBodies.get(target.getId()) != null || BodyManager.isAnimatedHost(target))) {
             cir.setReturnValue(false);
         }
     }

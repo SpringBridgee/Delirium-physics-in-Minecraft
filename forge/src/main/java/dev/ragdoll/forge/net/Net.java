@@ -1,8 +1,7 @@
 package dev.ragdoll.forge.net;
 
 import dev.ragdoll.forge.RagdollForge;
-import dev.ragdoll.forge.client.ClientNet;
-import net.minecraftforge.network.NetworkEvent.Context;
+import dev.ragdoll.forge.body.AnimationFrames;
 import dev.ragdoll.physics.Skeleton;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -44,6 +43,8 @@ public final class Net {
         CHANNEL.registerMessage(id++, Marks.class, Marks::write, Marks::read, Marks::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(id++, Blood.class, Blood::write, Blood::read, Blood::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(id++, Shot.class, Shot::write, Shot::read, Shot::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(id++, AnimationGait.class, AnimationGait::write, AnimationGait::read,
+                AnimationGait::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
     public static void toTracking(Entity e, Object msg) {
@@ -52,6 +53,30 @@ public final class Net {
 
     public static void toPlayer(ServerPlayer p, Object msg) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> p), msg);
+    }
+
+    /** Remote entities do not accumulate the authoritative walkDist while interpolating network positions. */
+    public record AnimationGait(int id, AnimationFrames.Gait gait) {
+        void write(FriendlyByteBuf buf) {
+            buf.writeVarInt(id);
+            buf.writeFloat(gait.previousPhase());
+            buf.writeFloat(gait.phase());
+            buf.writeFloat(gait.amount());
+            buf.writeFloat(gait.previousYaw());
+            buf.writeFloat(gait.yaw());
+        }
+
+        static AnimationGait read(FriendlyByteBuf buf) {
+            int id = buf.readVarInt();
+            return new AnimationGait(id, new AnimationFrames.Gait(buf.readFloat(), buf.readFloat(), buf.readFloat(),
+                    buf.readFloat(), buf.readFloat()));
+        }
+
+        static void handle(AnimationGait msg, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                    () -> () -> dev.ragdoll.forge.client.ClientNet.gait(msg.id, msg.gait)));
+            ctx.get().setPacketHandled(true);
+        }
     }
 
     /** Render state: 7 numbers per drawn box (position as doubles, rotation as floats). */
@@ -80,6 +105,17 @@ public final class Net {
         static void handle(State msg, Supplier<NetworkEvent.Context> ctx) {
             ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> () -> dev.ragdoll.forge.client.ClientNet.state(msg.id, msg.state, msg.combatAllowed, msg.shotAge, msg.severed)));
+            ctx.get().setPacketHandled(true);
+        }
+    }
+
+    public record Shot(int id) {
+        void write(FriendlyByteBuf buf) { buf.writeVarInt(id); }
+        static Shot read(FriendlyByteBuf buf) { return new Shot(buf.readVarInt()); }
+
+        static void handle(Shot msg, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                    () -> () -> dev.ragdoll.forge.client.ClientNet.shot(msg.id)));
             ctx.get().setPacketHandled(true);
         }
     }
@@ -126,16 +162,6 @@ public final class Net {
             ctx.get().setPacketHandled(true);
         }
     }
-   public record Shot(int id) {
-      void write(FriendlyByteBuf buf) { buf.writeVarInt(id); }
-      static Shot read(FriendlyByteBuf buf) { return new Shot(buf.readVarInt()); }
-      static void handle(Shot msg, Supplier<Context> ctx) {
-         ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientNet.shot(msg.id)));
-         ctx.get().setPacketHandled(true);
-      }
-   }
-
-
    public static void blood(net.minecraft.server.level.ServerLevel level,double[] at,double[] velocity,int count) {
       if(at==null || !Double.isFinite(at[0]+at[1]+at[2]+velocity[0]+velocity[1]+velocity[2])) return;
       long seed=level.random.nextLong();
@@ -147,7 +173,7 @@ public final class Net {
    public record Blood(ResourceLocation dimension,double x,double y,double z,float vx,float vy,float vz,int count,long seed) {
       void write(FriendlyByteBuf b) {b.writeResourceLocation(dimension);b.writeDouble(x);b.writeDouble(y);b.writeDouble(z);b.writeFloat(vx);b.writeFloat(vy);b.writeFloat(vz);b.writeByte(count);b.writeLong(seed);}
       static Blood read(FriendlyByteBuf b) {return new Blood(b.readResourceLocation(),b.readDouble(),b.readDouble(),b.readDouble(),b.readFloat(),b.readFloat(),b.readFloat(),b.readUnsignedByte(),b.readLong());}
-      static void handle(Blood msg,Supplier<Context> ctx) {
+      static void handle(Blood msg,Supplier<NetworkEvent.Context> ctx) {
          ctx.get().enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->dev.ragdoll.forge.client.ClientBlood.spawn(msg)));
          ctx.get().setPacketHandled(true);
       }
@@ -157,7 +183,7 @@ public final class Net {
    public record Marks(int id,net.minecraft.nbt.CompoundTag data) {
       void write(FriendlyByteBuf b) {b.writeVarInt(id);b.writeNbt(data);}
       static Marks read(FriendlyByteBuf b) {return new Marks(b.readVarInt(),b.readNbt());}
-      static void handle(Marks msg,Supplier<Context> ctx) {
+      static void handle(Marks msg,Supplier<NetworkEvent.Context> ctx) {
          ctx.get().enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->dev.ragdoll.forge.client.BodyBlood.receive(msg.id,msg.data)));
          ctx.get().setPacketHandled(true);
       }

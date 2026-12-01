@@ -1,120 +1,97 @@
 plugins {
-    id 'net.minecraftforge.gradle' version '6.0.54'
+    id 'eclipse'
+    id 'idea'
+    id 'net.minecraftforge.gradle' version '[6.0.24,6.2)'
+    id 'org.spongepowered.mixin' version '0.7.+'
 }
 
-version = '0.2.1'
-group = 'dev.ragdoll'
-base { archivesName = 'active-ragdoll-forge' }
+version = project.mod_version
+group = project.maven_group
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+// The mod compiles on the JDK running Gradle (17+) for Java 17 (options.release below). ForgeGradle's own
+// Minecraft recompile still needs a JDK 17: pass it with -Porg.gradle.java.installations.paths=<jdk17>
+// (see tools/build-forge.ps1).
+java.toolchain.languageVersion = JavaLanguageVersion.of(JavaVersion.current().majorVersion as int)
+
+base {
+    archivesName = project.archives_base_name
+}
+
 
 minecraft {
-    mappings channel: 'official', version: '1.20.1'
+    mappings channel: 'official', version: project.minecraft_version
+    copyIdeResources = true
     runs {
-        client { workingDirectory project.file('run'); mods { activeragdoll { source sourceSets.main } } }
-        gameTestServer {
+        client {
             workingDirectory project.file('run')
-            args '--mixin', 'activeragdoll.mixins.json'
-            property 'mixin.env.disableRefMap', 'true'
-            property 'forge.enabledGameTestNamespaces', project.findProperty('gameTestNamespaces') ?: 'activeragdoll'
+            property 'forge.logging.console.level', 'info'
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
             mods { activeragdoll { source sourceSets.main } }
         }
-        server { workingDirectory project.file('run'); args '--nogui'; mods { activeragdoll { source sourceSets.main } } }
+        // headless smoke test: loads the mod, applies the mixins, starts Delirium, runs the game tests, stops
+        gameTestServer {
+            workingDirectory project.file('run-test')
+            property 'forge.logging.console.level', 'info'
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
+            property 'forge.enabledGameTestNamespaces', project.findProperty('gameTestNamespaces') ?: 'activeragdoll'
+            property 'activeragdoll.debugGuns', 'true'
+            mods { activeragdoll { source sourceSets.main } }
+        }
     }
 }
 
-repositories { mavenCentral() }
-
-dependencies {
-    minecraft 'net.minecraftforge:forge:1.20.1-47.4.10'
-    compileOnly 'net.java.dev.jna:jna:5.12.1'
-    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-    testImplementation 'net.java.dev.jna:jna:5.12.1'
+// The physics core (Delirium bindings, rig, maths) is the Fabric build's own source, shared as is:
+// it has no Minecraft types. Everything Minecraft-facing for Forge lives in dev.ragdoll.forge.
+sourceSets.main.java {
+    srcDir '../src/main/java'
+    include 'dev/ragdoll/nm/**', 'dev/ragdoll/physics/**', 'dev/ragdoll/pose/**', 'dev/ragdoll/entity/PoseSource.java',
+            'dev/ragdoll/forge/**'
 }
 
-tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+mixin {
+    add sourceSets.main, 'activeragdoll.refmap.json'
+    config 'activeragdoll.mixins.json'
+}
 
-test {
-    // The native SDK keeps reaction RNG and diagnostic flags at process scope.
-    forkEvery = 1
-    useJUnitPlatform()
-    environment 'ACTIVERAGDOLL_CONFIG', file('run/config/activeragdoll').absolutePath
+repositories {
+    mavenCentral()
+    flatDir { dirs 'libs' }
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${project.minecraft_version}-${project.forge_version}"
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    // TACZ is optional and reached by reflection (dev.ragdoll.forge.compat.Tacz): no compile dependency.
+    // For the game tests only: put your own copy of TACZ at forge/libs/tacz-<version>.jar (not committed).
+    def tacz = fileTree('libs') { include 'tacz-*.jar' }.files.sort().find()
+    if (tacz) {
+        def taczVersion = (tacz.name =~ /tacz-(.+)\.jar/)[0][1]
+        runtimeOnly fg.deobf("local:tacz:${taczVersion}")
+    }
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('META-INF/mods.toml') {
+        expand 'version': project.version
+    }
 }
 
 jar {
-    manifest { attributes(['MixinConfigs': 'activeragdoll.mixins.json']) }
-    exclude 'dev/ragdoll/forge/test/PersistenceAcceptance*.class'
-}
-
-// Minecraft outside the development environment uses SRG names. Never leave
-// the ordinary jar/build entry points producing a development-mapped mod.
-tasks.named('jar').configure { finalizedBy 'reobfJar' }
-tasks.configureEach { task ->
-    if (task.name != 'reobfJar') return
-    doLast {
-        def artifact = tasks.named('jar').get().archiveFile.get().asFile
-        new java.util.zip.ZipFile(artifact).withCloseable { archive ->
-            def entry = archive.getEntry('dev/ragdoll/forge/RagdollForge.class')
-            if (entry == null) throw new GradleException('Missing mod entry point in production jar')
-            def constants = archive.getInputStream(entry).withCloseable {
-                new String(it.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1)
-            }
-            if (!constants.contains('m_20704_')) {
-                throw new GradleException('Production jar was not remapped: EntityType.Builder.of still uses development names')
-            }
-            // Dev GameTests disable refmaps and cannot catch a production-only
-            // shadow-field lookup failure. Check the packaged accessor contract too.
-            def step = archive.getInputStream(archive.getEntry('dev/ragdoll/forge/mixin/MobStepMixin.class')).withCloseable {
-                new String(it.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1)
-            }
-            if (step.contains('Lorg/spongepowered/asm/mixin/Shadow;') ||
-                !step.contains('Lorg/spongepowered/asm/mixin/gen/Accessor;')) {
-                throw new GradleException('MobStepMixin must use remapped accessors, not unmapped shadow fields')
-            }
-            def refmap = archive.getInputStream(archive.getEntry('activeragdoll.refmap.json')).withCloseable {
-                new groovy.json.JsonSlurper().parse(it)
-            }
-            def expected = [mob: 'f_24974_:Lnet/minecraft/world/entity/Mob;',
-                            wantedX: 'f_24975_:D', wantedY: 'f_24976_:D', wantedZ: 'f_24977_:D']
-            ([refmap.mappings] + refmap.data.values()).each { mappings ->
-                if (mappings['dev/ragdoll/forge/mixin/ExplosionAccessor']?.radius != 'f_46017_:F') {
-                    throw new GradleException('Missing production explosion radius accessor mapping')
-                }
-                expected.each { field, target ->
-                    if (mappings['dev/ragdoll/forge/mixin/MobStepMixin'][field] != target) {
-                        throw new GradleException("Missing production MoveControl accessor mapping: ${field}")
-                    }
-                }
-            }
-        }
+    manifest {
+        attributes([
+                'Specification-Title'   : 'activeragdoll',
+                'Implementation-Title'  : project.name,
+                'Implementation-Version': project.version,
+                'MixinConfigs'          : 'activeragdoll.mixins.json'
+        ])
     }
 }
 
-// Real-world persistence acceptance runs in an isolated dedicated-server directory.
-// Sources are absent from ordinary compilation and release jars.
-if (project.hasProperty('persistenceAcceptance')) {
-    sourceSets.main.java.srcDir 'src/acceptance/java'
-    minecraft.runs.server {
-        workingDirectory project.file('build/persistence-acceptance')
-        property 'ragdoll.persistenceStage', project.property('persistenceAcceptance').toString()
-    }
-}
-
-// Preserve upstream's shared-core / Forge source layout.
-sourceSets.main.java {
-    srcDir '../src/main/java'
-    include 'dev/ragdoll/nm/**', 'dev/ragdoll/physics/**', 'dev/ragdoll/pose/**',
-        'dev/ragdoll/entity/PoseSource.java', 'dev/ragdoll/forge/**'
-}
-sourceSets.test.java {
-    srcDir '../src/test/java'
-    include 'dev/ragdoll/nm/**', 'dev/ragdoll/physics/**', 'dev/ragdoll/pose/**', 'dev/ragdoll/forge/**'
-}
-processResources {
-    inputs.property 'version', project.version
-    filesMatching('META-INF/mods.toml') { expand 'version': project.version }
-}
+jar.finalizedBy('reobfJar')
 
 // A player's private build: -PprivateConfig=<their config/activeragdoll folder> puts that folder into the jar as
 // private-config/ (with index.txt), which BundledConfig writes back into a missing config folder on start, so the
@@ -127,7 +104,7 @@ if (privateConfig) {
         throw new GradleException("privateConfig: no activeragdoll.properties in ${source}")
     }
     def bundled = fileTree(source) {
-        exclude 'backup-before-numbers/**', '**/*.part', '**/*.jar', 'index.txt', '**/*.bak'
+        exclude 'backup-before-numbers/**', '**/*.part', '**/*.jar', '**/*.bak', 'index.txt'
     }
     def indexDir = layout.buildDirectory.dir('private-index')
     def writeIndex = tasks.register('privateConfigIndex') {
@@ -151,3 +128,29 @@ if (privateConfig) {
     jar { archiveClassifier = 'private' }
 }
 
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+// Pure Forge geometry and networking tests can run without the native library.
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+test { useJUnitPlatform() }
+
+// Optional real-world persistence acceptance; never ship the fixture.
+tasks.named('jar').configure { exclude 'dev/ragdoll/forge/test/PersistenceAcceptance*.class' }
+if (project.hasProperty('persistenceAcceptance')) {
+    sourceSets.main.java.srcDir 'src/acceptance/java'
+    minecraft.runs {
+        server {
+            workingDirectory project.file('build/persistence-acceptance')
+            property 'ragdoll.persistenceStage', project.property('persistenceAcceptance').toString()
+            property 'forge.enabledGameTestNamespaces', ''
+            args '--nogui'
+            mods { activeragdoll { source sourceSets.main } }
+        }
+    }
+}

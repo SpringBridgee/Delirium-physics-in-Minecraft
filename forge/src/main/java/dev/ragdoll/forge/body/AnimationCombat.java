@@ -2,39 +2,59 @@ package dev.ragdoll.forge.body;
 
 import dev.ragdoll.nm.McRig;
 import dev.ragdoll.pose.M;
-import net.minecraft.world.entity.*;
-import net.minecraft.world.item.*;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.piglin.AbstractPiglin;
+import net.minecraft.world.entity.monster.piglin.PiglinArmPose;
+import net.minecraft.world.item.AxeItem;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.SwordItem;
 import org.joml.Quaternionf;
-import java.util.*;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /** Native-free combat pose used identically by the renderer and physical handoff. */
 public final class AnimationCombat {
-    private static final Map<LivingEntity,Long> SHOTS=Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<LivingEntity, Long> SHOTS = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final double[] BIND_ROTATION = McRig.mcToNmRot(new double[]{0, 1, 0, 0});
+    private static final double[] INVERSE_BIND_ROTATION = M.qConj(BIND_ROTATION);
+    private static final int[] SHOULDERS = {McRig.L_ARM, McRig.R_ARM};
     private AnimationCombat() {}
     public static void shot(LivingEntity entity) { SHOTS.put(entity,entity.level().getGameTime()); }
-    public static void clear() { SHOTS.clear(); }
+    public static void remove(LivingEntity entity) { SHOTS.remove(entity); }
 
-    public static void apply(double[][] pose,LivingEntity entity,float delta,double bodyYaw) {
-        if(!(entity instanceof Mob mob))return;
-        if (BodyManager.unarmedZombie(entity)) return;
-        ItemStack weapon=entity.isUsingItem()?entity.getUseItem():entity.getMainHandItem();
-        boolean left=entity.getMainArm()==HumanoidArm.LEFT;
-        if(entity.isUsingItem() && entity.getUsedItemHand()==net.minecraft.world.InteractionHand.OFF_HAND)left=!left;
-        if(!entity.isUsingItem() && !ranged(weapon) && ranged(entity.getOffhandItem()) && !entity.swinging) {
-            weapon=entity.getOffhandItem();left=!left;
+    static void apply(double[][] pose, LivingEntity entity, float delta, double bodyYaw) {
+        if (!(entity instanceof Mob mob) || BodyManager.unarmedZombie(entity)) return;
+        InteractionHand hand = InteractionHand.MAIN_HAND;
+        if (mob.isUsingItem()) {
+            hand = mob.getUsedItemHand();
+        } else if (mob.swinging && mob.swingingArm != null) {
+            hand = mob.swingingArm;
+        } else if (!ranged(mob.getMainHandItem()) && ranged(mob.getOffhandItem())) {
+            hand = InteractionHand.OFF_HAND;
         }
-        boolean zombie=entity.getType()==EntityType.ZOMBIE && weapon.isEmpty() && entity.getOffhandItem().isEmpty();
+        ItemStack weapon = mob.isUsingItem() ? mob.getUseItem() : mob.getItemInHand(hand);
+        boolean left = (mob.getMainArm() == HumanoidArm.LEFT) != (hand == InteractionHand.OFF_HAND);
         CombatMotion.Action idle=null,action=null;
-        if(entity instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin piglin
-                && piglin.getArmPose()==net.minecraft.world.entity.monster.piglin.PiglinArmPose.ADMIRING_ITEM)idle=CombatMotion.Action.ADMIRE;
+        if (entity instanceof AbstractPiglin piglin && piglin.getArmPose() == PiglinArmPose.ADMIRING_ITEM) {
+            idle = CombatMotion.Action.ADMIRE;
+        }
         else if(ranged(weapon))idle=CombatMotion.Action.RANGED_CARRY;
-        else if(mob.isAggressive())idle=zombie?CombatMotion.Action.ZOMBIE_READY:CombatMotion.Action.READY;
+        else if(mob.isAggressive())idle=CombatMotion.Action.READY;
         else if(!weapon.isEmpty())idle=CombatMotion.Action.CARRY;
         float progress=0,weight=1;
         float swing=entity.getAttackAnim(delta);
-        if(!ranged(weapon) && swing>0) {
-            action=zombie?CombatMotion.Action.ZOMBIE_UNARMED:weapon.isEmpty()?CombatMotion.Action.UNARMED:
+        if (!ranged(weapon) && swing > 0 && (weapon.isEmpty()
+                || weapon.getItem() instanceof AxeItem || weapon.getItem() instanceof SwordItem)) {
+            action=weapon.isEmpty()?CombatMotion.Action.UNARMED:
                 weapon.getItem() instanceof AxeItem?CombatMotion.Action.AXE:CombatMotion.Action.SWORD;
             progress=swing;
         } else if(entity.isUsingItem() && ranged(weapon)) {
@@ -65,14 +85,13 @@ public final class AnimationCombat {
 
     public static void applyArms(double[][] pose,CombatMotion.Frame frame,boolean leftMain) {
         double[] chest=Arrays.copyOfRange(pose[McRig.SPINE2],3,7);
-        double[] bindRotation=McRig.mcToNmRot(new double[]{0,1,0,0});
-        for(int shoulder:new int[]{McRig.L_ARM,McRig.R_ARM}) {
+        for(int shoulder:SHOULDERS) {
             boolean left=shoulder==McRig.L_ARM;
             CombatMotion.Arm arm=left==leftMain?frame.main():frame.support();
             float mirror=left?-1:1;
             Quaternionf upper=new Quaternionf().rotationZYX(arm.roll()*mirror,-arm.yaw()*mirror,-arm.pitch());
             Quaternionf lower=new Quaternionf(upper).rotateX(-arm.elbow());
-            double[] uq=boneRotation(chest,bindRotation,upper),lq=boneRotation(chest,bindRotation,lower);
+            double[] uq=boneRotation(chest,upper),lq=boneRotation(chest,lower);
             int fore=shoulder+1,hand=shoulder+2;
             double[] socket=Arrays.copyOf(pose[shoulder],3);
             double[] elbow=M.add(socket,M.rot(uq,M.sub(McRig.BIND[fore],McRig.BIND[shoulder])));
@@ -80,8 +99,9 @@ public final class AnimationCombat {
             pose[shoulder]=frame(socket,uq);pose[fore]=frame(elbow,lq);pose[hand]=frame(wrist,lq);
         }
     }
-    private static double[] boneRotation(double[] chest,double[] bind,Quaternionf q) {
-        return M.qMul(chest,M.qMul(M.qMul(bind,McRig.mcToNmRot(new double[]{q.x,q.y,q.z,q.w})),M.qConj(bind)));
+    private static double[] boneRotation(double[] chest,Quaternionf q) {
+        return M.qMul(chest, M.qMul(M.qMul(BIND_ROTATION, McRig.mcToNmRot(new double[]{q.x,q.y,q.z,q.w})),
+                INVERSE_BIND_ROTATION));
     }
     private static double[] frame(double[] p,double[] q) {return new double[]{p[0],p[1],p[2],q[0],q[1],q[2],q[3]};}
 }

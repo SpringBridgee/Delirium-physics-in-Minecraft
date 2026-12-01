@@ -40,16 +40,15 @@ public final class Dismemberment {
       double[] saved=new double[values.size()];for(int i=0;i<saved.length;i++)saved[i]=values.getDouble(i);
       body.restoreDetachedState(mob.getPersistentData().getInt(KEY),saved);
    }
-   static void hit(Mob mob,DamageSource source,float damage) {
+   static void hit(Mob mob,DamageSource source,float damage,Wounds.Entry contact) {
       if(DismembermentOptions.mode() != Mode.ON || damage<6
          || !(source.is(DamageTypes.PLAYER_ATTACK) || source.is(DamageTypes.MOB_ATTACK)
               || source.is(DamageTypes.MOB_ATTACK_NO_AGGRO))
          || !(source.getDirectEntity() instanceof LivingEntity attacker)
          || !(attacker.getMainHandItem().getItem() instanceof SwordItem || attacker.getMainHandItem().getItem() instanceof AxeItem)) return;
-      var host=BodyManager.ensure(mob,(ServerLevel)mob.level());if(host==null)return;
-      var eye=attacker.getEyePosition();var look=attacker.getLookAngle();
-      var hit=Wounds.entry(host.body.renderState(),new double[]{eye.x,eye.y,eye.z},new double[]{look.x,look.y,look.z},6,host.body.size());
-      if(hit!=null && hit.part()!=1) cut(mob,hit.part()==0?0:hit.part()&~1,source);
+      if (contact != null && contact.part() != Skeleton.BODY) {
+         cut(mob, contact.part() == Skeleton.HEAD ? Skeleton.HEAD : contact.part() & ~1, source);
+      }
    }
    public static boolean cut(Mob mob,int part) { return cut(mob,part,null); }
 

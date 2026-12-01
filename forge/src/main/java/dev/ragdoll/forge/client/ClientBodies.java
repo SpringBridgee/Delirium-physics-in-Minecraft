@@ -1,6 +1,7 @@
 package dev.ragdoll.forge.client;
 
 import dev.ragdoll.entity.PoseSource;
+import dev.ragdoll.forge.body.AnimationFrames;
 import dev.ragdoll.forge.entity.RagdollEntity;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
@@ -52,6 +53,10 @@ public final class ClientBodies {
     }
 
     private static final Map<Integer, Pose> POSES = new HashMap<>();
+    private static final Map<Integer, AnimationFrames.Gait> GAITS = new HashMap<>();
+
+    static void receiveGait(int entityId, AnimationFrames.Gait gait) { GAITS.put(entityId, gait); }
+    static AnimationFrames.Gait gait(int entityId) { return GAITS.get(entityId); }
 
     public static void receive(int entityId, double[] state, boolean combatAllowed, int shotAge) {
         Pose p = POSES.get(entityId);
@@ -86,19 +91,20 @@ public final class ClientBodies {
             p.missingTicks = 0;
             System.arraycopy(p.cur, 0, p.prev, 0, p.cur.length);
             System.arraycopy(p.net, 0, p.cur, 0, p.net.length);
-            if (entity instanceof LivingEntity living) { p.tickCombat(living); RunPose.tick(living,p); }
+            if (entity instanceof LivingEntity living) p.tickCombat(living);
         }
     }
 
     public static void remove(int entityId) {
         POSES.remove(entityId);
+        GAITS.remove(entityId);
         SEVERED.remove(entityId);
     }
 
     public static void clear() {
         POSES.clear();
+        GAITS.clear();
         SEVERED.clear();
-        RunPose.clear();
     }
     private static final Map<Integer,Integer> SEVERED=new HashMap<>();
     public static int severed(int id){return SEVERED.getOrDefault(id,0);}

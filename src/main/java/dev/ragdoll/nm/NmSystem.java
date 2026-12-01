@@ -98,9 +98,7 @@ public final class NmSystem {
         if (!Files.exists(libPath)) throw new IllegalStateException("Delirium library not found: " + libPath);
         // the SDK takes UTF-8 paths (JNA's default is the system code page: GBK breaks Chinese folder names)
         lib = Native.load(libPath.toString(), NmLib.class, java.util.Map.of(com.sun.jna.Library.OPTION_STRING_ENCODING, "UTF-8"));
-        boolean supported;
-        try { supported=lib.nm_detached_contacts_supported()==1; } catch(UnsatisfiedLinkError e) { supported=false; }
-        detachedContactsSupported=supported;
+        detachedContactsSupported = supportsDetachedContacts(lib);
         lib.nm_crash_report(utf8(configDir.toAbsolutePath().toString()));
         int unlocked = lib.nm_unlock(utf8(gta));
         if (unlocked != 0 && fromNumbersFile) throw new IllegalStateException("nm_unlock " + gta + ": " + lastError()
@@ -143,6 +141,14 @@ public final class NmSystem {
         // GTA IV's get-up animations exported from the player's game (tools/getup-export); our own
         // keyframes when the file isn't there
         clips = GetUpClips.load(nmDir.resolve("getup.txt"));
+    }
+
+    private static boolean supportsDetachedContacts(NmLib lib) {
+        try {
+            return lib.nm_detached_contacts_supported() == 1;
+        } catch (UnsatisfiedLinkError unavailable) {
+            return false;
+        }
     }
 
     synchronized FittedBody body(BipedSize size) {

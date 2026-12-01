@@ -9,7 +9,7 @@ version = "${version}"
 displayName = "Active Ragdoll"
 authors = "SpringBridgee"
 description = '''
-Active ragdolls for Minecraft humanoids, driven by Delirium Physics (a port of GTA IV's Euphoria; see config/activeragdoll for runtime configuration).
+Active ragdolls for Minecraft humanoids, driven by Delirium Physics (a port of GTA IV's Euphoria; needs your own GTA IV, see config/activeragdoll).
 With Timeless and Classics Zero (TACZ), gun hits get GTA IV's own weapon reactions.
 '''
 

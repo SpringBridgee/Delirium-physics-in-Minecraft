@@ -1,6 +1,6 @@
 package dev.ragdoll.forge.body;
 
-import dev.ragdoll.forge.FeatureOptions;
+import dev.ragdoll.forge.AnimationOptions;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityType;
@@ -15,15 +15,15 @@ public final class LocomotionReactionGameTests {
     private static boolean previous;
     @BeforeBatch(batch="locomotion_reaction")
     public static void enable(net.minecraft.server.level.ServerLevel level) {
-        previous=FeatureOptions.ANIMATED_LOCOMOTION.get();FeatureOptions.ANIMATED_LOCOMOTION.set(true);
+        previous=AnimationOptions.ENABLED.get();AnimationOptions.ENABLED.set(true);
     }
     @AfterBatch(batch="locomotion_reaction")
-    public static void restore(net.minecraft.server.level.ServerLevel level) {FeatureOptions.ANIMATED_LOCOMOTION.set(previous);}
+    public static void restore(net.minecraft.server.level.ServerLevel level) {AnimationOptions.ENABLED.set(previous);}
 
     @GameTest(template="empty5x5",timeoutTicks=60,batch="locomotion_reaction")
     public static void arrowHitsAnimatedArmOutsideVanillaBoxWithoutLaunchingHost(GameTestHelper helper) {
         for(int x=0;x<5;x++)for(int z=0;z<5;z++)helper.setBlock(new BlockPos(x,0,z),Blocks.STONE);
-        var mob=helper.spawn(EntityType.ZOMBIE,new BlockPos(2,1,2));mob.setNoAi(true);
+        var mob=helper.spawn(EntityType.ZOMBIE,new BlockPos(2,1,2));mob.setNoAi(true);mob.setBaby(false);
         helper.runAfterDelay(3,()->{
             helper.assertTrue(!BodyManager.hasBody(mob),"idle animated host allocated physics");
             mob.setYRot(0);mob.yBodyRot=mob.yBodyRotO=0;

@@ -147,7 +147,7 @@ public final class McRig {
         return target;
     }
 
-    /** Distance-driven gait used by both animated rendering and server hit geometry. */
+    /** Distance-driven gait used by animated rendering and server hit geometry. */
     public static double[][] walkingPose(double[] hips, double yaw, double phase, double speed) {
         double[][] local = new double[BONES][];
         for (int b = 0; b < BONES; b++) local[b] = M.qId();
@@ -163,18 +163,19 @@ public final class McRig {
         return fk(local, hips);
     }
 
-    /** Separate hand targets: only muscle constraints pull the simulated arms forward. */
+    /** Targets each hand separately, keeping a bend at the elbows. */
     static double[][] reachingArms(double[][] pose, double[] aim) {
         double[][] target = pose.clone();
         double[] chest = rotation(pose[SPINE2]);
         double[] forward = M.rot(chest, new double[]{0, -1, 0});
-        double[] dir = M.norm(aim);
-        if (M.dot(dir, forward) < .4) dir = M.norm(M.add(dir, M.mul(forward, .4 - M.dot(dir, forward))));
+        double[] direction = M.norm(aim);
+        double facing = M.dot(direction, forward);
+        if (facing < .4) direction = M.norm(M.add(direction, M.mul(forward, .4 - facing)));
         double reach = M.len(M.sub(BIND[L_HAND], BIND[L_ARM])) * .82;
         for (int shoulder : new int[]{L_ARM, R_ARM}) {
             double[] socket = position(pose[shoulder]);
             double[] side = M.rot(chest, new double[]{shoulder == L_ARM ? 1 : -1, 0, -.5});
-            aimArm(target, shoulder, M.add(socket, M.mul(dir, reach)), chest, side);
+            aimArm(target, shoulder, M.add(socket, M.mul(direction, reach)), chest, side);
         }
         return target;
     }

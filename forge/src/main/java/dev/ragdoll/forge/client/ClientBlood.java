@@ -2,6 +2,7 @@ package dev.ragdoll.forge.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
+import dev.ragdoll.forge.BloodOptions;
 import dev.ragdoll.forge.net.Net;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -14,6 +15,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import java.util.ArrayDeque;
 import java.util.Iterator;
 
@@ -28,9 +30,9 @@ public final class ClientBlood {
         Drop(Vec3 p,Vec3 v,float radius,long seed) {this.p=this.previous=p;this.v=v;this.radius=radius;this.seed=seed;}
     }
     private static final class Stain {
-        final Vec3 p;final float radius;final float[] edge=new float[10];int age;float light=1;
+        final Vec3 p;final float radius;final long seed;final float[] edge=new float[10];int age;float light=1;
         Stain(Vec3 p,float radius,long seed) {
-            this.p=p;this.radius=radius;var random=RandomSource.create(seed);
+            this.p=p;this.radius=radius;this.seed=seed;var random=RandomSource.create(seed);
             for(int i=0;i<edge.length;i++)edge[i]=.65f+random.nextFloat()*.35f;
         }
     }
@@ -38,7 +40,7 @@ public final class ClientBlood {
     public static void clear() {DROPS.clear();STAINS.clear();world=null;}
     private static void use(ClientLevel level) {if(world!=level){clear();world=level;}}
     public static void spawn(Net.Blood msg) {
-        if(!dev.ragdoll.forge.FeatureOptions.GROUND_BLOOD.get()) {clear();return;}
+        if(!dev.ragdoll.forge.BloodOptions.GROUND_BLOOD.get()){clear();return;}
         var mc=Minecraft.getInstance();if(mc.level==null || !mc.level.dimension().location().equals(msg.dimension()))return;
         if(!Double.isFinite(msg.x()+msg.y()+msg.z()+msg.vx()+msg.vy()+msg.vz()))return;
         use(mc.level);
@@ -54,7 +56,7 @@ public final class ClientBlood {
         }
     }
     public static void tick(ClientLevel level) {
-        if(!dev.ragdoll.forge.FeatureOptions.GROUND_BLOOD.get()) {clear();return;}
+        if(!dev.ragdoll.forge.BloodOptions.GROUND_BLOOD.get()){clear();return;}
         use(level);
         for(Iterator<Drop> it=DROPS.iterator();it.hasNext();) {
             Drop d=it.next();
@@ -94,9 +96,11 @@ public final class ClientBlood {
         }
     }
     public static void render(RenderLevelStageEvent event) {
+        if(!dev.ragdoll.forge.BloodOptions.GROUND_BLOOD.get()){clear();return;}
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || world==null || Minecraft.getInstance().level!=world)return;
         if(DROPS.isEmpty() && STAINS.isEmpty())return;
         Vec3 camera=event.getCamera().getPosition();Matrix4f matrix=event.getPoseStack().last().pose();
+        boolean pixelStyle = BloodOptions.STYLE.get() == BloodOptions.Style.PIXEL;
         RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();RenderSystem.enableDepthTest();RenderSystem.depthMask(false);
         RenderSystem.disableCull();RenderSystem.setShader(GameRenderer::getPositionColorShader);
         BufferBuilder b=Tesselator.getInstance().getBuilder();b.begin(VertexFormat.Mode.TRIANGLES,DefaultVertexFormat.POSITION_COLOR);
@@ -106,6 +110,10 @@ public final class ClientBlood {
             float red=(.16f+.25f*fresh)*s.light;
             // Offset from the collision surface avoids fighting the block's own depth.
             Vec3 center=s.p.add(0,.003,0).subtract(camera);
+            if (pixelStyle) {
+                renderPixelStain(b, matrix, s, center, fresh, alpha);
+                continue;
+            }
             for(int i=0;i<10;i++) {
                 int j=(i+1)%10;double a=i*Math.PI/5,c=j*Math.PI/5;
                 vertex(b,matrix,center,red,.006f,.012f,alpha);
@@ -113,19 +121,60 @@ public final class ClientBlood {
                 vertex(b,matrix,center.add(Math.cos(c)*s.radius*s.edge[j],0,Math.sin(c)*s.radius*s.edge[j]),red*.8f,.005f,.01f,alpha*.8f);
             }
         }
-        for(Drop d:DROPS) {
-            Vec3 p=d.previous.lerp(d.p,event.getPartialTick()).subtract(camera);
-            double r=d.radius,h=r*(1+Math.min(2,d.v.length()*5));
-            Vec3[] ring={p.add(r,0,0),p.add(0,0,r),p.add(-r,0,0),p.add(0,0,-r)};
-            for(int i=0;i<4;i++)for(int sign=-1;sign<=1;sign+=2) {
-                vertex(b,matrix,p.add(0,h*sign,0),.46f*d.light,.008f*d.light,.016f*d.light,1);
-                vertex(b,matrix,ring[i],.28f*d.light,.003f*d.light,.008f*d.light,1);
-                vertex(b,matrix,ring[(i+1)%4],.36f*d.light,.005f*d.light,.01f*d.light,1);
-            }
-        }
+        if (pixelStyle) renderPixelDrops(b, matrix, event, camera);
+        else renderDetailedDrops(b, matrix, event.getPartialTick(), camera);
         BufferUploader.drawWithShader(b.end());
         RenderSystem.enableCull();RenderSystem.depthMask(true);RenderSystem.disableBlend();
     }
+
+    private static void renderPixelStain(BufferBuilder b, Matrix4f matrix, Stain stain, Vec3 center, float fresh, float alpha) {
+        double size = stain.radius * .62;
+        Vec3 x = new Vec3(size / 2, 0, 0), z = new Vec3(0, 0, size / 2);
+        float red = (.23f + .29f * fresh) * stain.light;
+        for (PixelBlood.Cell cell : PixelBlood.SPLASH) {
+            Vec3 at = center.add(cell.u(stain.seed) * size, 0, cell.v(stain.seed) * size);
+            square(b, matrix, at, x, z, red, .014f * stain.light, .016f * stain.light, alpha * (.97f / .94f));
+        }
+    }
+
+    private static void renderPixelDrops(BufferBuilder b, Matrix4f matrix, RenderLevelStageEvent event, Vec3 camera) {
+        var rotation = event.getCamera().rotation();
+        var x = new Vector3f(1, 0, 0).rotate(rotation);
+        var y = new Vector3f(0, 1, 0).rotate(rotation);
+        Vec3 right = new Vec3(x.x, x.y, x.z), up = new Vec3(y.x, y.y, y.z);
+        for (Drop drop : DROPS) {
+            Vec3 at = drop.previous.lerp(drop.p, event.getPartialTick()).subtract(camera);
+            square(b, matrix, at, right.scale(drop.radius), up.scale(drop.radius),
+                    .43f * drop.light, .022f * drop.light, .021f * drop.light, 1);
+        }
+    }
+
+    private static void renderDetailedDrops(BufferBuilder b, Matrix4f matrix, float delta, Vec3 camera) {
+        for (Drop d : DROPS) {
+            Vec3 p = d.previous.lerp(d.p, delta).subtract(camera);
+            double r = d.radius, h = r * (1 + Math.min(2, d.v.length() * 5));
+            Vec3[] ring = {p.add(r, 0, 0), p.add(0, 0, r), p.add(-r, 0, 0), p.add(0, 0, -r)};
+            for (int i = 0; i < 4; i++) {
+                for (int sign = -1; sign <= 1; sign += 2) {
+                    vertex(b, matrix, p.add(0, h * sign, 0), .39f * d.light, .008f * d.light, .016f * d.light, 1);
+                    vertex(b, matrix, ring[i], .24f * d.light, .003f * d.light, .008f * d.light, 1);
+                    vertex(b, matrix, ring[(i + 1) % 4], .31f * d.light, .005f * d.light, .01f * d.light, 1);
+                }
+            }
+        }
+    }
+
+    private static void square(BufferBuilder b, Matrix4f matrix, Vec3 center, Vec3 x, Vec3 y,
+                               float red, float green, float blue, float alpha) {
+        Vec3 a = center.subtract(x).subtract(y), c = center.add(x).add(y);
+        vertex(b, matrix, a, red, green, blue, alpha);
+        vertex(b, matrix, center.add(x).subtract(y), red, green, blue, alpha);
+        vertex(b, matrix, c, red, green, blue, alpha);
+        vertex(b, matrix, c, red, green, blue, alpha);
+        vertex(b, matrix, center.subtract(x).add(y), red, green, blue, alpha);
+        vertex(b, matrix, a, red, green, blue, alpha);
+    }
+
     private static void vertex(BufferBuilder b,Matrix4f m,Vec3 p,float r,float g,float blue,float a) {
         b.vertex(m,(float)p.x,(float)p.y,(float)p.z).color(r,g,blue,a).endVertex();
     }

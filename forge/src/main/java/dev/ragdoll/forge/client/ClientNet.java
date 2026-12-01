@@ -1,5 +1,6 @@
 package dev.ragdoll.forge.client;
 
+import dev.ragdoll.forge.body.AnimationFrames;
 import dev.ragdoll.forge.entity.RagdollEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
@@ -23,11 +24,19 @@ public final class ClientNet {
         ClientBodies.remove(id);
     }
 
+    public static void gait(int id, AnimationFrames.Gait gait) {
+        if (Minecraft.getInstance().level != null) ClientBodies.receiveGait(id, gait);
+    }
+
     public static void wounds(int id, List<float[]> arrows) {
         ClientWounds.set(id, arrows);
     }
-   public static void shot(int id) {
-      Minecraft mc=Minecraft.getInstance();
-      if(mc.level!=null && mc.level.getEntity(id) instanceof net.minecraft.world.entity.LivingEntity living) CombatPose.shot(living);
-   }
+
+    public static void shot(int id) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level != null
+                && minecraft.level.getEntity(id) instanceof net.minecraft.world.entity.LivingEntity living) {
+            dev.ragdoll.forge.body.AnimationCombat.shot(living);
+        }
+    }
 }

@@ -179,6 +179,10 @@ public final class LimbMesh {
 
     /** Test hook: where model point (px) of limb `n` lands for a pose (world). */
     static double[] skinPoint(PoseSource pose, int n, double mx, double my, double mz) {
+        return decalSkin(pose, n).apply(mx, my, mz);
+    }
+
+    static Skin decalSkin(PoseSource pose, int n) {
         Limb l = LIMBS[n];
         double[] t = new double[3];
         Quaternionf qf = new Quaternionf();
@@ -189,7 +193,7 @@ public final class LimbMesh {
         double scale = pose.size().body;
         double[] jL = toL(l.joint[0], l.joint[1], l.joint[2], scale);
         return new Skin(tU, qU, tL, qL, jL, M.add(tU, M.rot(qU, jL)), M.add(tL, M.rot(qL, jL)),
-                l.joint[1], 0, 0, 0, scale).apply(mx, my, mz);
+                l.joint[1], 0, 0, 0, scale);
     }
 
     private static double[] toL(double mx, double my, double mz, double scale) {
@@ -197,7 +201,7 @@ public final class LimbMesh {
     }
 
     /** Linear-in-rotation skinning about the joint: rings near it take a blend of both segments' turn. */
-    private record Skin(double[] tU, double[] qU, double[] tL, double[] qL, double[] jL, double[] jU, double[] jLo,
+    record Skin(double[] tU, double[] qU, double[] tL, double[] qL, double[] jL, double[] jU, double[] jLo,
                          double jy, double ex, double ey, double ez, double scale) {
         double[] apply(double mx, double my, double mz) {
             double[] l = toL(mx, my, mz, scale);

@@ -33,6 +33,7 @@ public final class PersistenceAcceptance {
     private static CompoundTag expected;
     private static final List<RagdollEntity> originals=new ArrayList<>();
     private static boolean unloaded;
+    private static final Map<UUID, CompoundTag> paused = new HashMap<>();
     @SubscribeEvent public static void start(ServerStartedEvent event) {
         stage=System.getProperty("ragdoll.persistenceStage");
         if(stage==null)return;
@@ -65,6 +66,30 @@ public final class PersistenceAcceptance {
                 for(int i=0;i<4;i++){var tag=new CompoundTag();originals.get(i).saveWithoutId(tag);expected.putInt("age"+i,tag.getInt("CorpseAge"));}
                 NbtIo.writeCompressed(expected,MANIFEST.toFile());
                 server.saveEverything(false,true,true);finish("write");
+            } else if (stage.equals("missing-dll") && (ticks == 30 || ticks == 70)) {
+                for (int i = 0; i < 4; i++) {
+                    UUID uuid = expected.getUUID("id" + i);
+                    if (!(level.getEntity(uuid) instanceof RagdollEntity corpse) || corpse.physicsBody() != null) {
+                        throw new AssertionError("Unrestored corpse was removed or unexpectedly acquired physics");
+                    }
+                    var tag = new CompoundTag();
+                    corpse.saveWithoutId(tag);
+                    if (!corpse.shouldBeSaved() || tag.getList("BodyState", net.minecraft.nbt.Tag.TAG_DOUBLE).isEmpty()) {
+                        throw new AssertionError("Unrestored corpse lost its serialized snapshot");
+                    }
+                    if (ticks == 30) paused.put(uuid, tag);
+                    else {
+                        CompoundTag before = paused.get(uuid);
+                        if (tag.getInt("CorpseAge") != before.getInt("CorpseAge")
+                                || !tag.get("BodyState").equals(before.get("BodyState"))) {
+                            throw new AssertionError("Unrestored corpse changed while dormant");
+                        }
+                    }
+                }
+                if (ticks == 70) {
+                    server.saveEverything(false, true, true);
+                    finish("missing-dll");
+                }
             } else if(stage.equals("read") && ticks==50) {
                 check(level,true);level.setChunkForced(X>>4,Z>>4,false);server.saveEverything(false,true,true);
             } else if(stage.equals("read") && ticks>50 && !unloaded) {

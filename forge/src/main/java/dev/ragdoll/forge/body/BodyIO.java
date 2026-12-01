@@ -62,18 +62,21 @@ public final class BodyIO {
 
     static void sendState(Entity entity, double[] state, boolean combatAllowed, int shotAge) {
         int mask = entity.getPersistentData().getInt(Dismemberment.KEY);
-        if (SENT.get(entity) != null && SENT.get(entity).severed() == mask && PoseUpdates.identical(SENT.get(entity), state, combatAllowed, shotAge)) return;
+        Net.State previous = SENT.get(entity);
+        if (previous != null && previous.severed() == mask
+                && PoseUpdates.identical(previous, state, combatAllowed, shotAge)) return;
         Net.State snapshot = new Net.State(entity.getId(), state.clone(), combatAllowed, shotAge, mask);
         SENT.put(entity, snapshot);
         Net.toTracking(entity, snapshot);
     }
 
-    public static void sendState(int entityId, double[] state, ServerPlayer player) {
-        sendState(entityId, state, player, false, -1);
+    public static void sendState(Entity entity, double[] state, ServerPlayer player) {
+        sendState(entity, state, player, false, -1);
     }
 
-    static void sendState(int entityId, double[] state, ServerPlayer player, boolean combatAllowed, int shotAge) {
-        Net.toPlayer(player, new Net.State(entityId, state.clone(), combatAllowed, shotAge, player.level().getEntity(entityId) == null ? 0 : player.level().getEntity(entityId).getPersistentData().getInt(Dismemberment.KEY)));
+    static void sendState(Entity entity, double[] state, ServerPlayer player, boolean combatAllowed, int shotAge) {
+        int mask = entity.getPersistentData().getInt(Dismemberment.KEY);
+        Net.toPlayer(player, new Net.State(entity.getId(), state.clone(), combatAllowed, shotAge, mask));
     }
 
     /** Tells the players to draw the entity with its own animations again. */

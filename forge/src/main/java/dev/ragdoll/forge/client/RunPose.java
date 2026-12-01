@@ -1,8 +1,7 @@
 package dev.ragdoll.forge.client;
 
-import dev.ragdoll.forge.body.CombatMotion;
-
 import dev.ragdoll.entity.PoseSource;
+import dev.ragdoll.forge.body.CombatMotion;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.world.entity.LivingEntity;
@@ -21,7 +20,6 @@ public final class RunPose {
    public static void clear() {STATES.clear();}
    public static void remove(LivingEntity entity) {STATES.remove(entity);}
    public static void tick(LivingEntity entity,PoseSource physics) {
-      if(ClientBodies.severed(entity.getId())!=0){STATES.remove(entity);return;}
 
       State s=STATES.computeIfAbsent(entity,State::new);
       double dx=entity.getX()-s.x,dz=entity.getZ()-s.z,dy=entity.getY()-s.y;
@@ -35,7 +33,7 @@ public final class RunPose {
       Vector3f up=new Vector3f(0,1,0).rotate(q),forward=new Vector3f(0,0,-1).rotate(q);
       double alignment=distance>1e-5?(dx*forward.x+dz*forward.z)/(distance*Math.max(1e-5,Math.hypot(forward.x,forward.z))):0;
       s.speed+=(float)Math.max(-.025,Math.min(.025,distance-s.speed));
-      float scale=(float)dev.ragdoll.forge.body.HostTypes.size(entity).body;
+      float scale=(float)physics.size().body;
       float target=up.y>.8?Math.max(0,Math.min(1,(s.speed/scale-.015f)/.045f)):0;
       s.run+=Math.max(-.12f,Math.min(.12f,Math.max(0,Math.min(1,(s.speed/scale-.12f)/.08f))-s.run));
       if(distance>1e-5) {
@@ -48,7 +46,7 @@ public final class RunPose {
       s.phase+=(float)(Math.min(distance,.35)/scale*(6.5-2.7*s.run));
    }
    public static PoseSource apply(PoseSource physics,LivingEntity entity,float delta) {
-      if(ClientBodies.severed(entity.getId())!=0 || ClientBodies.get(entity.getId())!=null)return physics;
+      if(ClientBodies.get(entity.getId())!=null)return physics;
 
       State s=STATES.get(entity);
       if(s==null || !entity.isAlive() || entity.hurtTime>0 || !entity.onGround() || entity.isInWater() || entity.onClimbable()) return physics;

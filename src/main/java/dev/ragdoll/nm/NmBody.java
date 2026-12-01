@@ -404,10 +404,12 @@ public final class NmBody {
         if (aimingNow()) {
             if (idleArmTicks > 0) releaseIdleArms();
             // Only the arms' muscles get targets; the spine and legs stay with the balancer.
-            nm.check(L.nm_agent_hold(agent, "ua", reaching ? (ticks < reachStrikeUntil ? 11 : 7) : 14, 1, 1), "hold the arms up to aim");
+            int stiffness = reaching ? (ticks < reachStrikeUntil ? 11 : 7) : 14;
+            nm.check(L.nm_agent_hold(agent, "ua", stiffness, 1, 1), "hold the arms up to aim");
             nm.check(L.nm_agent_follow(agent, "ua", 1), "aim the arms");
             double[] aim = dirToNm(M.sub(aimMc, chestMc()));
-            nm.check(L.nm_rig_incoming(rig, agent, nativeRigFrames(reaching ? McRig.reachingArms(bones, aim) : McRig.aimingArms(bones, aim))), "set the aiming arm pose");
+            double[][] pose = reaching ? McRig.reachingArms(bones, aim) : McRig.aimingArms(bones, aim);
+            nm.check(L.nm_rig_incoming(rig, agent, nativeRigFrames(pose)), "set the aiming arm pose");
             aimHeld = true;
         } else if (allowIdleArms && phase == Phase.ACTIVE && !bodyContact && stairGait == null
                 && landingFrom == null && leftGrip == null && settledStanding() && !taskRunning() && movingSlowly(0.30)) {
@@ -488,7 +490,12 @@ public final class NmBody {
     /** Standing turn: shuffle round once this far off (deg), stop within the second. */
     static final double TURN_START = 35, TURN_DONE = 12, TURN_STICK = 0.25;
     private boolean walkStick, turnStick, navigationTurning;
+    private boolean coordinatedTurnActive;
     private double turnExitSpeed = Double.POSITIVE_INFINITY;
+    private double turnDirection;
+    private double closestTurnAngle;
+    private int turnStallTicks;
+    private int navigationTurnStarted;
     private int guidedTick = Integer.MIN_VALUE / 2;
 
     private void steerFacing() {
@@ -1083,14 +1090,19 @@ public final class NmBody {
 
     /** Turn the body before giving the balancer forward input on a sharply changed route. */
     public void walkForward(double dx, double dz, double speed) {
+        walkForward(dx, dz, speed, false);
+    }
+
+    public void walkForward(double dx, double dz, double speed, boolean physicalTurn) {
         double length = Math.hypot(dx, dz);
         if (length < 1e-6) {
             stopWalking();
             return;
         }
         double ux = dx / length, uz = dz / length;
-        double[] chest = bones[McRig.SPINE1];
-        double[] forward = M.rot(new double[]{chest[3], chest[4], chest[5], chest[6]}, new double[]{0, -1, 0});
+        // Stepping depends on the pelvis facing. The torso can twist well ahead of planted feet.
+        double[] turnBone = bones[physicalTurn ? McRig.HIPS : McRig.SPINE1];
+        double[] forward = M.rot(new double[]{turnBone[3], turnBone[4], turnBone[5], turnBone[6]}, new double[]{0, -1, 0});
         double forwardX = forward[0], forwardZ = -forward[1];
         double angle = Math.atan2(forwardZ * ux - forwardX * uz, forwardX * ux + forwardZ * uz);
         // Finish a started turn at a tighter angle so the gait does not oscillate at the threshold.
@@ -1106,19 +1118,77 @@ public final class NmBody {
 
         if (!navigationTurning) {
             turnExitSpeed = 0;
+            turnDirection = Math.copySign(1, angle);
+            closestTurnAngle = Math.abs(angle);
+            turnStallTicks = 0;
+            navigationTurnStarted = ticks;
+            coordinatedTurnActive = false;
             nm.check(L.nm_agent_set_stick(agent, 0, 0, 0, 0), "pause walking to turn");
-            nm.check(L.nm_msg_send_text(agent, world, "bodyBalance useBodyTurn=false"), "coordinate a navigation turn");
             navigationTurning = true;
         }
         walkStick = false;
         turnStick = false;
+        if (physicalTurn) {
+            coordinatedTurnActive = false;
+            if (Math.abs(angle) > Math.toRadians(150)) angle = Math.copySign(angle, turnDirection);
+            stepAroundTurn(forward, angle);
+            return;
+        }
+        if (!coordinatedTurnActive) {
+            nm.check(L.nm_msg_send_text(agent, world, "bodyBalance useBodyTurn=false"), "coordinate a navigation turn");
+            coordinatedTurnActive = true;
+        }
         nm.check(L.nm_agent_get_com(agent, null, velocity), "turning centre of mass velocity");
         double[] drift = {velocity[0], velocity[1], velocity[2]};
         rotatePoseAboutHips(M.clamp(angle, -0.16, 0.16), drift);
         nudge(ux, uz, 0);
     }
 
+    /** Turn via the balance task and a yaw impulse, leaving the feet and the rest of the rig dynamic. */
+    private void stepAroundTurn(double[] forward, double angle) {
+        double remaining = Math.abs(angle);
+        if (remaining < closestTurnAngle - .08) {
+            closestTurnAngle = remaining;
+            turnStallTicks = 0;
+        } else {
+            turnStallTicks++;
+        }
+        boolean stalled = turnStallTicks >= 12;
+        if (stalled && turnStallTicks % 12 == 0) startWalking();
+        double limit = Math.toRadians(72);
+        double[] heading = M.rot(McRig.qz(M.clamp(angle, -limit, limit)), forward);
+        double length = Math.hypot(heading[0], heading[1]);
+        if (length < 1e-6) return;
+        double x = heading[0] / length, z = -heading[1] / length;
+        double[] hips = hipsMc();
+        double[] look = M.mul(toNm(new double[]{hips[0] + x * 3, hips[1] + .6 * size.body, hips[2] + z * 3}),
+                1.0 / fitted.scale());
+        nm.check(L.nm_agent_set_stick(agent, 1, 0, .28f, (float) Math.atan2(-x, -z)), "stepping turn input");
+        nm.check(L.nm_msg_send_text(agent, world, TURN_TO_TARGET + " useHeadLook=true headLookPos="
+                + look[0] + "," + look[1] + "," + look[2]), "step around the turn");
+        nudge(x, z, stalled ? .32 : .24);
+
+        int pelvis = nm.map[McRig.HIPS];
+        if (pelvis < 0) return;
+        float[] angular = new float[3];
+        nm.check(L.nm_agent_get_part_velocity(agent, pelvis, velocity, angular), "turn angular velocity");
+        double maximumRate = stalled ? 3.4 : 2.8, maximumImpulse = stalled ? 2 : 1.6;
+        double rate = M.clamp(angle * 3, -maximumRate, maximumRate);
+        float impulse = (float) imp(M.clamp((rate - angular[2]) * .55, -maximumImpulse, maximumImpulse));
+        double[] center = toNm(hips);
+        double arm = .13 * size.body;
+        // Opposite impulses create yaw without adding sideways momentum to the body.
+        float[] left = f(M.add(center, new double[]{arm, 0, 0}));
+        float[] right = f(M.add(center, new double[]{-arm, 0, 0}));
+        nm.check(L.nm_agent_apply_impulse(agent, pelvis, left, new float[]{0, impulse, 0}), "turn pelvis left offset");
+        nm.check(L.nm_agent_apply_impulse(agent, pelvis, right, new float[]{0, -impulse, 0}), "turn pelvis right offset");
+    }
+
     public boolean navigationTurning() { return navigationTurning; }
+
+    public boolean steppingThroughNavigationTurn() {
+        return navigationTurning && ticks - navigationTurnStarted < 120 && turnStallTicks < 36;
+    }
 
     public void walk(double dx, double dz, double speed) {
         // Camera angle zero faces +Y in NM, which is -Z in Minecraft.
@@ -1222,6 +1292,26 @@ public final class NmBody {
     /** Keep the melee impact and balance task, with no hand cover in the upper-body flinch. */
     public void meleeWithoutGuard(double[] eyeMc, double[] lookMc, double impulseNs) {
         melee(eyeMc, lookMc, impulseNs);
+        disableMeleeGuard();
+    }
+
+    /** React at the already validated contact. On a corpse, apply the impulse directly to the struck part. */
+    public void meleeAtRenderPart(int renderPart, double[] at, double[] from, double[] direction, double impulseNs) {
+        lastHit = at.clone();
+        float[] point = f(toNm(at));
+        float[] impulse = f(dirToNm(M.mul(M.norm(direction), imp(impulseNs))));
+        int part = nm.map[McRig.PART_BONE[renderPart]];
+        if (phase == Phase.DEAD && part >= 0) {
+            nm.check(L.nm_agent_apply_impulse(agent, part, point, impulse), "melee impact on body part");
+        } else if (phase == Phase.DEAD) {
+            L.nm_agent_apply_push(agent, point, impulse);
+        } else {
+            L.nm_agent_task_melee_hit(agent, world, point, impulse, f(toNm(from)), 0);
+            disableMeleeGuard();
+        }
+    }
+
+    private void disableMeleeGuard() {
         if (phase != Phase.DEAD) {
             nm.check(L.nm_msg_send_text(agent, world, "upperBodyFlinch useLeftArm=false useRightArm=false"),
                     "disable melee hand cover");
@@ -1551,6 +1641,94 @@ public final class NmBody {
         if (agent != null) { L.nm_agent_destroy(agent); agent = null; }
         if (world != null) { L.nm_world_destroy(world); world = null; }
     }
+    /** Keep the incoming pose and root motion while damping implausible limb velocities at a clip change. */
+    public boolean takeLocomotionPose(double[][] current, double[][] previous, float frameSeconds, double[] motion) {
+        if (phase == Phase.DEAD || severedMask != 0) return false;
+        validateAnimationFrame(current);
+        validateAnimationFrame(previous);
+        validateAnimationInterval(frameSeconds);
+        if (motion == null || motion.length != 3) throw new IllegalArgumentException("Invalid locomotion velocity");
+        for (double value : motion) {
+            if (!Float.isFinite((float) value)) throw new IllegalArgumentException("Locomotion velocity exceeds native range");
+        }
+
+        // Bound the previous sample before the SDK derives velocities. The visible current frame is unchanged.
+        double[] root = current[McRig.HIPS], previousRoot = previous[McRig.HIPS];
+        double[] travel = {root[0] - previousRoot[0], root[1] - previousRoot[1], root[2] - previousRoot[2]};
+        double[] incoming = dirToNm(M.mul(motion, frameSeconds / size.body));
+        double maxStep = 3 * frameSeconds, maxAngle = 8 * frameSeconds;
+        double[][] limited = new double[McRig.BONES][];
+        for (int i = 0; i < limited.length; i++) {
+            double[] now = current[i], before = previous[i], frame = before.clone();
+            double[] relative = new double[3];
+            for (int axis = 0; axis < 3; axis++) relative[axis] = now[axis] - before[axis] - travel[axis];
+            double length = M.len(relative);
+            if (!Double.isFinite(length)) throw new IllegalArgumentException("Invalid locomotion displacement");
+            double factor = Math.min(1, maxStep / Math.max(length, 1e-9));
+            for (int axis = 0; axis < 3; axis++) frame[axis] = now[axis] - incoming[axis] - relative[axis] * factor;
+
+            double[] rotation = M.qNorm(Arrays.copyOfRange(now, 3, 7));
+            double[] oldRotation = M.qNorm(Arrays.copyOfRange(before, 3, 7));
+            double angle = M.len(M.toAxisAngle(M.qMul(M.qConj(rotation), oldRotation)));
+            if (angle > maxAngle) {
+                double[] clamped = M.slerp(rotation, oldRotation, maxAngle / angle);
+                System.arraycopy(clamped, 0, frame, 3, 4);
+            }
+            limited[i] = frame;
+        }
+        if (!takeAnimationPose(current, limited, frameSeconds)) return false;
+        // Per-limb movement can shift the mass-weighted velocity away from the entity's incoming velocity.
+        double[] correction = M.sub(motion, motionMc());
+        if (M.dot(correction, correction) > 1e-8) kick(correction);
+        return true;
+    }
+
+   public boolean takeAnimationPose(double[][] current, double[][] previous, float frameSeconds) {
+      if (phase == Phase.DEAD || severedMask != 0) return false;
+      validateAnimationFrame(current);
+      if (previous != null) validateAnimationFrame(previous);
+      validateAnimationInterval(frameSeconds);
+      float[] nativeCurrent = nativeRigFrames(current);
+      float[] nativePrevious = previous == null ? null : nativeRigFrames(previous);
+      for(float value:nativeCurrent) if(!Float.isFinite(value)) throw new IllegalArgumentException("Animation frame exceeds native range");
+      if (nativePrevious != null) {
+         for (int i = 0; i < nativePrevious.length; i++) {
+            if (!Float.isFinite(nativePrevious[i])) throw new IllegalArgumentException("Previous animation frame exceeds native range");
+            if (i % 7 < 3 && !Float.isFinite((nativeCurrent[i] - nativePrevious[i]) / frameSeconds)) {
+               throw new IllegalArgumentException("Animation velocity exceeds native range");
+            }
+         }
+      }
+      finishStepSupport();cancelNavigationLanding();cancelGetUp();
+      if (leftGrip != null) releaseGrab();
+      stopWalking();releaseIdleArms();
+      nm.check(L.nm_agent_task_stop(agent),"stop animation predecessor");
+      nm.check(L.nm_msg_send_text(agent,world,"stopAllBehaviours"),"release animated behaviours");
+      nm.check(L.nm_agent_keyframe(agent,"fb",0),"release animation keyframes");
+      nm.check(L.nm_agent_follow(agent,"fb",0),"release animation follow");
+      nm.check(L.nm_rig_incoming(rig,agent,null),"clear animation target");
+      nm.check(L.nm_rig_take(rig,agent,nativeCurrent,nativePrevious,
+         previous==null?0:frameSeconds),"take animation pose and momentum");
+      readPose();
+      nm.check(L.nm_agent_task_balance(agent,world,health<140?"WEAK":"*",null),"balance after animation");
+      resetGetUpWait();
+      return true;
+   }
+    private static void validateAnimationInterval(float frameSeconds) {
+        if (!Float.isFinite(frameSeconds) || frameSeconds <= 0 || frameSeconds > 0.25f) {
+            throw new IllegalArgumentException("Animation interval must be within (0, 0.25]");
+        }
+    }
+
+   private static void validateAnimationFrame(double[][] frame) {
+      if(frame==null || frame.length!=McRig.BONES) throw new IllegalArgumentException("Invalid animation bone count");
+      for(double[] bone:frame) {
+         if(bone==null || bone.length!=7) throw new IllegalArgumentException("Invalid animation bone frame");
+         for(double v:bone) if(!Double.isFinite(v)) throw new IllegalArgumentException("Nonfinite animation frame");
+         double norm=0;for(int i=3;i<7;i++)norm+=bone[i]*bone[i];
+         if(norm<0.99 || norm>1.01) throw new IllegalArgumentException("Animation rotation is not normalized");
+      }
+   }
     private int severedMask;
     private final double[][] detachedOffsets=new double[10][],detachedRotations=new double[10][];
     private boolean crawling;
@@ -1727,65 +1905,5 @@ public final class NmBody {
       nm.check(L.nm_agent_sever(agent,world,nm.map[McRig.PART_BONE[upper]],null,null),"sever limb");
       severedMask|=upper==0?1:(3<<upper);
       readPose();return true;
-   }
-   /** Entity animation can switch clips in one tick; that discontinuity is not a physical impulse. */
-   public boolean takeLocomotionPose(double[][] current, double[][] previous, float frameSeconds, double[] motion) {
-      if (motion == null || motion.length != 3) throw new IllegalArgumentException("Invalid locomotion velocity");
-      for (double value : motion) if (!Double.isFinite(value)) throw new IllegalArgumentException("Nonfinite locomotion velocity");
-      if (!takeAnimationPose(current, previous, frameSeconds)) return false;
-      int parts = fitted.contactShapes().length;
-      float[] transforms = new float[parts * 7], states = new float[parts * 13], angular = new float[3];
-      nm.check(L.nm_agent_get_part_transforms(agent, transforms, parts), "handoff transforms");
-      double[] centreMotion = dirToNm(motionMc()), rootMotion = dirToNm(motion);
-      for (int i = 0; i < parts; i++) {
-         int at = i * 13;
-         System.arraycopy(transforms, i * 7, states, at, 7);
-         nm.check(L.nm_agent_get_part_velocity(agent, i, velocity, angular), "handoff limb velocity");
-         double[] relative = M.sub(new double[]{velocity[0], velocity[1], velocity[2]}, centreMotion);
-         double linearScale = Math.min(1, 3 * size.body / Math.max(1e-9, M.len(relative)));
-         double spinScale = Math.min(1, 8 / Math.max(1e-9, Math.sqrt(angular[0]*angular[0]+angular[1]*angular[1]+angular[2]*angular[2])));
-         for (int axis = 0; axis < 3; axis++) {
-            states[at + 7 + axis] = (float)(rootMotion[axis] + relative[axis] * linearScale);
-            states[at + 10 + axis] = (float)(angular[axis] * spinScale);
-         }
-      }
-      nm.check(L.nm_agent_set_part_states(agent, states, parts), "limit animation discontinuities");
-      kick(M.sub(motion, motionMc()));
-      return true;
-   }
-
-   public boolean takeAnimationPose(double[][] current, double[][] previous, float frameSeconds) {
-      if (phase == Phase.DEAD || severedMask != 0) return false;
-      validateAnimationFrame(current);
-      if (previous != null) validateAnimationFrame(previous);
-      if (!Float.isFinite(frameSeconds) || frameSeconds <= 0 || frameSeconds > 0.25f)
-         throw new IllegalArgumentException("Animation interval must be within (0, 0.25]");
-      float[] nativeCurrent = nativeRigFrames(current);
-      float[] nativePrevious = previous == null ? null : nativeRigFrames(previous);
-      for(float value:nativeCurrent) if(!Float.isFinite(value)) throw new IllegalArgumentException("Animation frame exceeds native range");
-      if(nativePrevious!=null) for(float value:nativePrevious) if(!Float.isFinite(value)) throw new IllegalArgumentException("Previous animation frame exceeds native range");
-      finishStepSupport();cancelNavigationLanding();cancelGetUp();
-      if (leftGrip != null) releaseGrab();
-      stopWalking();releaseIdleArms();
-      nm.check(L.nm_agent_task_stop(agent),"stop animation predecessor");
-      nm.check(L.nm_msg_send_text(agent,world,"stopAllBehaviours"),"release animated behaviours");
-      nm.check(L.nm_agent_keyframe(agent,"fb",0),"release animation keyframes");
-      nm.check(L.nm_agent_follow(agent,"fb",0),"release animation follow");
-      nm.check(L.nm_rig_incoming(rig,agent,null),"clear animation target");
-      nm.check(L.nm_rig_take(rig,agent,nativeCurrent,nativePrevious,
-         previous==null?0:frameSeconds),"take animation pose and momentum");
-      readPose();
-      nm.check(L.nm_agent_task_balance(agent,world,health<140?"WEAK":"*",null),"balance after animation");
-      resetGetUpWait();
-      return true;
-   }
-   private static void validateAnimationFrame(double[][] frame) {
-      if(frame==null || frame.length!=McRig.BONES) throw new IllegalArgumentException("Invalid animation bone count");
-      for(double[] bone:frame) {
-         if(bone==null || bone.length!=7) throw new IllegalArgumentException("Invalid animation bone frame");
-         for(double v:bone) if(!Double.isFinite(v)) throw new IllegalArgumentException("Nonfinite animation frame");
-         double norm=0;for(int i=3;i<7;i++)norm+=bone[i]*bone[i];
-         if(norm<0.99 || norm>1.01) throw new IllegalArgumentException("Animation rotation is not normalized");
-      }
    }
 }

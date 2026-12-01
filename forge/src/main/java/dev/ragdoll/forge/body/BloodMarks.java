@@ -18,7 +18,7 @@ public final class BloodMarks {
         return "blood";
     }
     public static final String KEY="RagdollBloodMarks";
-    public static final int MAX=24;
+    public static final int MAX=48;
     private BloodMarks() {}
     public static void add(Entity owner,int part,double[] local,double scale,boolean cut) {
         add(owner,part,local,scale,cut,"blood");
@@ -26,12 +26,11 @@ public final class BloodMarks {
     public static void add(Entity owner,int part,double[] local,double scale,boolean cut,String kind) {
         if(part<0 || part>=10 || !Double.isFinite(local[0]+local[1]+local[2]))return;
         var marks=owner.getPersistentData().getList(KEY,Tag.TAG_COMPOUND);
-        while(marks.size()>=MAX)marks.remove(0);
         var mark=new CompoundTag();mark.putInt("Part",part);
         mark.putDouble("X",-local[0]*16/scale);mark.putDouble("Y",-local[1]*16/scale);mark.putDouble("Z",local[2]*16/scale);
         mark.putFloat("Radius",cut?2.1f:1.4f);mark.putLong("Born",owner.level().getGameTime());mark.putLong("Seed",owner.level().random.nextLong());
         if(!kind.equals("blood")){mark.putString("Kind",kind);mark.putFloat("Radius",kind.equals("slash")?2.2f:1.3f);}
-        marks.add(mark);owner.getPersistentData().put(KEY,marks);
+        append(marks, mark);owner.getPersistentData().put(KEY,marks);
         stainArmor(owner,mark);
         send(owner);
     }
@@ -48,27 +47,50 @@ public final class BloodMarks {
         var stack=equipment(owner,slot);
         if(!(stack.getItem() instanceof net.minecraft.world.item.ArmorItem armor) || armor.getEquipmentSlot()!=slot)return;
         var copy=stack.copy();var list=copy.getOrCreateTag().getList(KEY,Tag.TAG_COMPOUND);
-        while(list.size()>=MAX)list.remove(0);
-        var stain=mark.copy();stain.remove("Kind");stain.putBoolean("Armor",true);list.add(stain);copy.getOrCreateTag().put(KEY,list);
+        var stain=mark.copy();stain.remove("Kind");stain.putBoolean("Armor",true);append(list, stain);copy.getOrCreateTag().put(KEY,list);
         if(owner instanceof net.minecraft.world.entity.LivingEntity living)living.setItemSlot(slot,copy);
         else if(owner instanceof dev.ragdoll.forge.entity.RagdollEntity corpse)corpse.setBloodEquipment(slot,copy);
     }
     public static CompoundTag data(Entity owner) {var tag=new CompoundTag();tag.put("Marks",owner.getPersistentData().getList(KEY,Tag.TAG_COMPOUND).copy());return tag;}
     public static void send(Entity owner) {Net.toTracking(owner,new Net.Marks(owner.getId(),data(owner)));}
-    public static int prune(ListTag marks,long now) {
-        int removed=0;
-        for(int i=marks.size()-1;i>=0;i--)if(!marks.getCompound(i).getString("Kind").isEmpty() && now-marks.getCompound(i).getLong("Born")>=WOUND_LIFETIME){marks.remove(i);removed++;}
-        return removed;
+    static void append(ListTag marks, CompoundTag mark) {
+        while (marks.size() >= MAX) {
+            int redundant = -1;
+            for (int i = 0; i < marks.size(); i++) {
+                CompoundTag old = marks.getCompound(i);
+                if (old.getInt("Part") == mark.getInt("Part") && old.getString("Kind").equals(mark.getString("Kind"))
+                        && Math.abs(old.getDouble("X") - mark.getDouble("X")) < .5
+                        && Math.abs(old.getDouble("Y") - mark.getDouble("Y")) < .5
+                        && Math.abs(old.getDouble("Z") - mark.getDouble("Z")) < .5) {
+                    redundant = i;
+                    break;
+                }
+            }
+            marks.remove(redundant < 0 ? 0 : redundant);
+        }
+        marks.add(mark);
+    }
+
+    static int dryWounds(ListTag marks, long now) {
+        int dried = 0;
+        for (int i = 0; i < marks.size(); i++) {
+            CompoundTag mark = marks.getCompound(i);
+            if (!mark.getBoolean("Dried") && !mark.getString("Kind").isEmpty()
+                    && now - mark.getLong("Born") >= WOUND_LIFETIME) {
+                mark.putBoolean("Dried", true);
+                dried++;
+            }
+        }
+        return dried;
     }
     @net.minecraftforge.eventbus.api.SubscribeEvent
     public static void tick(net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent event) {
         var entity=event.getEntity();
         if(entity.level().isClientSide || !entity.isAlive() || entity.tickCount%20!=0 || !entity.getPersistentData().contains(KEY))return;
         var marks=entity.getPersistentData().getList(KEY,Tag.TAG_COMPOUND);
-        if(prune(marks,entity.level().getGameTime())>0) {if(marks.isEmpty())entity.getPersistentData().remove(KEY);send(entity);}
+        if (dryWounds(marks, entity.level().getGameTime()) > 0) send(entity);
     }
     public static void transfer(Entity from,Entity to) {
         if(from.getPersistentData().contains(KEY)) {to.getPersistentData().put(KEY,from.getPersistentData().getList(KEY,Tag.TAG_COMPOUND).copy());send(to);}
     }
 }
-

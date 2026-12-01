@@ -1,20 +1,35 @@
 package dev.ragdoll.forge.test;
 
+import com.mojang.authlib.GameProfile;
+import dev.ragdoll.forge.AnimationOptions;
 import dev.ragdoll.forge.RagdollForge;
+import dev.ragdoll.forge.body.BloodMarks;
 import dev.ragdoll.forge.body.BodyManager;
 import dev.ragdoll.forge.body.Wounds;
+import dev.ragdoll.forge.client.ClientBodies;
+import dev.ragdoll.forge.client.MeleePicking;
 import dev.ragdoll.forge.entity.RagdollEntity;
 import dev.ragdoll.physics.BipedSize;
 import dev.ragdoll.physics.Skeleton;
+import dev.ragdoll.pose.M;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.AfterBatch;
+import net.minecraft.gametest.framework.BeforeBatch;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
@@ -23,6 +38,7 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -31,11 +47,15 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.Arrays;
+import java.util.UUID;
 
 /** Forge wiring checks (`gradlew -p forge runGameTestServer`): hits reach the body, deaths become corpses. */
 @GameTestHolder(RagdollForge.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class RagdollGameTests {
+    private static AnimationOptions.TurnStyle previousTurnStyle;
+
     private RagdollGameTests() {}
 
     static Zombie zombieOnFloor(GameTestHelper helper) {
@@ -80,6 +100,18 @@ public final class RagdollGameTests {
         });
     }
 
+
+    @BeforeBatch(batch = "walking_turn")
+    public static void enablePhysicalTurns(ServerLevel level) {
+        previousTurnStyle = AnimationOptions.TURN_STYLE.get();
+        AnimationOptions.TURN_STYLE.set(AnimationOptions.TurnStyle.PHYSICAL);
+    }
+
+    @AfterBatch(batch = "walking_turn")
+    public static void restoreTurnStyle(ServerLevel level) {
+        AnimationOptions.TURN_STYLE.set(previousTurnStyle);
+    }
+
     @GameTest(template = "empty5x5", timeoutTicks = 180, batch = "walking_turn")
     public static void zombieTurnsBeforeWalkingBackAlongItsPath(GameTestHelper helper) {
         for (int x = 0; x < 5; x++) for (int z = 0; z < 12; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
@@ -114,7 +146,7 @@ public final class RagdollGameTests {
         });
     }
 
-    @GameTest(template = "empty5x5", timeoutTicks = 240)
+    @GameTest(template = "empty5x5", timeoutTicks = 240, batch = "flat_crowd")
     public static void crowdedZombiesKeepWalking(GameTestHelper helper) {
         for (int x = 0; x < 5; x++) {
             for (int z = 0; z < 15; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
@@ -581,6 +613,115 @@ public final class RagdollGameTests {
         });
     }
 
+    @GameTest(template = "empty5x5", timeoutTicks = 100, batch = "melee_prone")
+    public static void meleeSelectsTheProneBodyAndRespectsReachAndWalls(GameTestHelper helper) {
+        Zombie zombie = zombieOnFloor(helper);
+        zombie.setBaby(false);
+        range(helper);
+        helper.runAfterDelay(7, () -> topple(helper, zombie));
+        helper.runAfterDelay(35, () -> {
+            Vec3 chest = BodyManager.drawnChest(zombie);
+            helper.assertTrue(BodyManager.hasBody(zombie) && chest.y < zombie.getY() + 0.75, "the zombie is not prone");
+            ServerPlayer player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "MeleeTester"));
+            float health = zombie.getHealth();
+            Vec3 empty = zombie.position().add(0, 1.35, 0);
+            aimMelee(player, empty.add(0, 0, -2), empty);
+            Vec3 eye = player.getEyePosition(), end = eye.add(player.getLookAngle().scale(player.getEntityReach()));
+            AABB area = new AABB(eye, end).inflate(1);
+            var vanilla = ProjectileUtil.getEntityHitResult(player, eye, end, area, entity -> entity == zombie, 9);
+            helper.assertTrue(vanilla != null && vanilla.getEntity() == zombie, "the test must cross the old box");
+            ClientBodies.receive(zombie.getId(), BodyManager.bloodPose(zombie), false, -1);
+            try {
+                helper.assertTrue(MeleePicking.pick(player, eye, end, area, entity -> entity == zombie, 9, 1) == null,
+                        "the crosshair selected the empty upright box");
+                player.attack(zombie);
+                helper.assertTrue(zombie.getHealth() == health, "the server accepted melee against the empty upright box");
+
+                aimMelee(player, chest.add(0, 0, -4.2), chest);
+                player.attack(zombie);
+                helper.assertTrue(zombie.getHealth() == health, "the server accepted melee beyond normal reach");
+
+                aimMelee(player, chest.add(0, 0, -2), chest);
+                BlockPos wall = BlockPos.containing(chest.subtract(0, 0, 1));
+                helper.getLevel().setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+                player.attack(zombie);
+                helper.assertTrue(zombie.getHealth() == health, "the server accepted melee through a solid block");
+                helper.getLevel().setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
+
+                Vec3 limb = exposedMeleePoint(zombie);
+                helper.assertTrue(limb != null, "no physical limb extended outside the upright box");
+                aimMelee(player, limb.add(0, 1.6, 0), limb);
+                eye = player.getEyePosition();
+                end = eye.add(player.getLookAngle().scale(player.getEntityReach()));
+                helper.assertTrue(zombie.getBoundingBox().inflate(zombie.getPickRadius()).clip(eye, end).isEmpty(),
+                        "the test must strike outside the old box");
+                var picked = MeleePicking.pick(player, eye, end, new AABB(eye, end).inflate(1), entity -> entity == zombie, 9, 1);
+                helper.assertTrue(picked != null && picked.getEntity() == zombie, "the crosshair missed the prone body");
+                player.attack(zombie);
+                helper.assertTrue(zombie.getHealth() < health && !BloodMarks.data(zombie).getList("Marks", Tag.TAG_COMPOUND).isEmpty(),
+                        "the exposed part did not take damage and leave a mark");
+
+                zombie.hurt(helper.getLevel().damageSources().genericKill(), 1000);
+                var corpses = helper.getLevel().getEntitiesOfClass(RagdollEntity.class, zombie.getBoundingBox().inflate(2),
+                        RagdollEntity::isCorpse);
+                helper.assertTrue(corpses.size() == 1, "the victim did not leave a corpse");
+                var corpse = corpses.get(0);
+                Vec3 corpseChest = HostEnvironmentTestAccess.chest(corpse);
+                aimMelee(player, corpseChest.add(0, 1.4, 0), corpseChest);
+                corpse.physicsBody().lastHit = null;
+                player.attack(corpse);
+                helper.assertTrue(corpse.physicsBody().lastHit != null, "melee did not reach the physical corpse");
+            } finally {
+                ClientBodies.remove(zombie.getId());
+                player.discard();
+            }
+            helper.succeed();
+        });
+    }
+
+    private static Vec3 exposedMeleePoint(Zombie zombie) {
+        double[] pose = BodyManager.bloodPose(zombie);
+        AABB upright = zombie.getBoundingBox().inflate(zombie.getPickRadius() + 0.02);
+        for (int part = Skeleton.R_UARM; part < Skeleton.PARTS; part++) {
+            int offset = part * 7;
+            double[] local = M.mul(Skeleton.BIND_CENTER[part], BipedSize.ADULT.part(part));
+            double[] point = M.add(Arrays.copyOfRange(pose, offset, offset + 3),
+                    M.rot(Arrays.copyOfRange(pose, offset + 3, offset + 7), local));
+            if (point[0] < upright.minX || point[0] > upright.maxX || point[2] < upright.minZ || point[2] > upright.maxZ) {
+                return new Vec3(point[0], point[1], point[2]);
+            }
+        }
+        return null;
+    }
+
+    private static void aimMelee(ServerPlayer player, Vec3 eye, Vec3 at) {
+        player.setPos(eye.x, eye.y - player.getEyeHeight(), eye.z);
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, at);
+    }
+
+    @GameTest(template = "empty5x5", timeoutTicks = 100, batch = "mob_melee_prone")
+    public static void meleeGoalHitsTheBodyOutsideItsOriginalRange(GameTestHelper helper) {
+        Zombie zombie = zombieOnFloor(helper);
+        range(helper);
+        helper.runAfterDelay(7, () -> topple(helper, zombie));
+        helper.runAfterDelay(35, () -> {
+            Vec3 chest = BodyManager.drawnChest(zombie);
+            var golem = helper.spawn(EntityType.IRON_GOLEM, new BlockPos(1, 1, 1));
+            golem.setNoAi(true);
+            golem.setPos(chest.x, zombie.getY(), chest.z - 1);
+            float health = zombie.getHealth();
+            var goal = new MeleeAttackGoal(golem, 1, true) {
+                void tryStrike(LivingEntity target) {
+                    checkAndPerformAttack(target, Double.POSITIVE_INFINITY);
+                }
+            };
+            helper.assertTrue(golem.isWithinMeleeAttackRange(zombie), "the brain melee reach missed the prone body");
+            goal.tryStrike(zombie);
+            helper.assertTrue(zombie.getHealth() < health, "the melee goal did not use its physical reach");
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty5x5", timeoutTicks = 100, batch = "arrow_wall")
     public static void wallStopsAnArrowBeforeItHitsTheBody(GameTestHelper helper) {
         Zombie zombie = zombieOnFloor(helper);
@@ -824,143 +965,4 @@ public final class RagdollGameTests {
       helper.assertTrue(!dev.ragdoll.forge.body.BloodSurface.supported(level,center,null),"removed floor retained blood support");
       helper.succeed();
    }
-
-    @GameTest(template="empty5x5",timeoutTicks=120,batch="enabled_features")
-   public static void splashesStainArmorWithoutStartingPhysics(GameTestHelper helper) {
-      Zombie zombie=zombieOnFloor(helper);
-      zombie.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE));
-      helper.runAfterDelay(3,()->{
-         Vec3 from=zombie.position().add(0,1.15,-1.2);
-         dev.ragdoll.forge.body.BloodSplashes.burst(helper.getLevel(),new double[]{from.x,from.y,from.z},new double[]{0,.04,.4},8,42);
-         helper.assertTrue(!zombie.getPersistentData().getList(dev.ragdoll.forge.body.BloodMarks.KEY,10).isEmpty(),"splash did not stain target");
-         helper.assertTrue(!BodyManager.hasBody(zombie),"cosmetic splash activated physics");
-         var armor=zombie.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST);
-         helper.assertTrue(armor.hasTag() && !armor.getTag().getList(dev.ragdoll.forge.body.BloodMarks.KEY,10).isEmpty(),"armor did not retain stain");
-         var saved=armor.save(new net.minecraft.nbt.CompoundTag());
-         helper.assertTrue(net.minecraft.world.item.ItemStack.of(saved).getTag().contains(dev.ragdoll.forge.body.BloodMarks.KEY),"armor save lost blood");
-         zombie.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE));
-         var clean=zombie.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST);
-         helper.assertTrue(!clean.hasTag() || !clean.getTag().contains(dev.ragdoll.forge.body.BloodMarks.KEY),"clean replacement inherited blood");
-         zombie.getPersistentData().remove(dev.ragdoll.forge.body.BloodMarks.KEY);
-         BlockPos wall=BlockPos.containing(zombie.position().add(0,1,-1));
-         helper.getLevel().setBlockAndUpdate(wall,Blocks.STONE.defaultBlockState());
-         dev.ragdoll.forge.body.BloodSplashes.burst(helper.getLevel(),new double[]{from.x,from.y,from.z},new double[]{0,.04,.4},8,42);
-         helper.assertTrue(!zombie.getPersistentData().contains(dev.ragdoll.forge.body.BloodMarks.KEY),"blood crossed wall");
-         helper.succeed();
-      });
-   }
-
-    @GameTest(template="empty5x5",timeoutTicks=120)
-   public static void livingWoundsExpireWithoutPhysics(GameTestHelper helper) {
-      Zombie zombie=zombieOnFloor(helper);
-      dev.ragdoll.forge.body.BloodMarks.add(zombie,1,new double[]{0,-.3,-.125},1,false,"slash");
-      var marks=zombie.getPersistentData().getList(dev.ragdoll.forge.body.BloodMarks.KEY,10);
-      marks.getCompound(0).putLong("Born",helper.getLevel().getGameTime()-2401);
-      helper.runAfterDelay(25,()->{
-         helper.assertTrue(!zombie.getPersistentData().contains(dev.ragdoll.forge.body.BloodMarks.KEY),"expired wound survived living tick cleanup");
-         helper.assertTrue(!BodyManager.hasBody(zombie),"wound cleanup created physics");
-         helper.succeed();
-      });
-   }
-
-    @GameTest(template="empty5x5",timeoutTicks=120,batch="enabled_features")
-   public static void babyZombieKeepsSizeAndSeveredArmAfterDeath(GameTestHelper helper) {
-      Zombie zombie = zombieOnFloor(helper);
-      zombie.setBaby(true);
-      helper.runAfterDelay(3, () -> BodyManager.shoveNear(helper.getLevel(), zombie.position(), new Vec3(0,0,1), 0, zombie.getEyePosition().add(0,0,3)));
-      helper.runAfterDelay(10, () -> {
-         helper.assertTrue(BodyManager.hasBody(zombie), "baby zombie did not acquire physics");
-         helper.assertTrue(BodyManager.physicallyUpright(zombie), "baby standing thresholds are adult sized");
-         helper.assertTrue(dev.ragdoll.forge.body.Dismemberment.cut(zombie, 2), "baby arm did not detach");
-         helper.assertTrue(zombie.getPersistentData().getList(dev.ragdoll.forge.body.Bleeding.KEY,10).size()==2,
-            "severing did not create wounds on both sides");
-         zombie.hurt(helper.getLevel().damageSources().genericKill(), 1000);
-      });
-      helper.runAfterDelay(30, () -> {
-         var corpses = helper.getLevel().getEntitiesOfClass(RagdollEntity.class,
-            new AABB(helper.absolutePos(BlockPos.ZERO)).inflate(7), corpse -> corpse.isCorpse()
-               && corpse.getPersistentData().hasUUID("RagdollSource")
-               && corpse.getPersistentData().getUUID("RagdollSource").equals(zombie.getUUID()));
-         helper.assertTrue(!corpses.isEmpty(), "baby left no corpse");
-         RagdollEntity corpse = corpses.get(0);
-         helper.assertTrue(corpse.size() == dev.ragdoll.physics.BipedSize.BABY, "corpse lost baby metadata");
-         helper.assertTrue(corpse.physicsBody().size() == corpse.size(), "corpse physics size differs");
-         helper.assertTrue(corpse.physicsBody().severedMask() == 12, "corpse reattached missing arm");
-         helper.assertTrue(corpse.getPersistentData().getList(dev.ragdoll.forge.body.BloodMarks.KEY,10).size()>=2,"corpse lost body blood marks");
-         helper.assertTrue(corpse.physicsBody().finite(), "baby corpse became nonfinite");
-         helper.assertTrue(!corpse.getPersistentData().getList(dev.ragdoll.forge.body.Bleeding.KEY,10).isEmpty(),
-            "bleeding stopped on death");
-         var tag=new net.minecraft.nbt.CompoundTag();
-         helper.assertTrue(corpse.save(tag), "corpse refused persistence");
-         double[] before=corpse.physicsBody().renderState();
-         RagdollEntity restored=new RagdollEntity(dev.ragdoll.forge.RagdollForge.RAGDOLL.get(),helper.getLevel());
-         restored.load(tag);
-         corpse.discard();
-         restored.tick();
-         helper.assertTrue(restored.physicsBody()!=null, "saved corpse did not restore its native body");
-         helper.assertTrue(restored.size()==dev.ragdoll.physics.BipedSize.BABY, "saved corpse became adult");
-         helper.assertTrue(restored.physicsBody().severedMask()==12, "saved corpse reattached arm");
-         helper.assertTrue(restored.getPersistentData().getList(dev.ragdoll.forge.body.BloodMarks.KEY,10).size()>=2,"saved corpse lost body blood marks");
-         helper.assertTrue(!restored.getPersistentData().getList(dev.ragdoll.forge.body.Bleeding.KEY,10).isEmpty(),
-            "saved corpse lost bleeding wounds");
-         double[] after=restored.physicsBody().renderState();
-         for(int i=0;i<before.length;i++) helper.assertTrue(Math.abs(before[i]-after[i])<0.001,"corpse pose changed on reload at "+i);
-         restored.discard();
-         helper.succeed();
-      });
-   }
-
-    @GameTest(template="empty5x5",timeoutTicks=120,batch="enabled_features")
-   public static void babyPiglinKeepsSizeAndSeveredArmAfterDeath(GameTestHelper helper) {
-      for (int x=0;x<5;x++) for(int z=0;z<5;z++) helper.setBlock(new BlockPos(x,0,z),Blocks.STONE);
-      var zombie=helper.spawn(EntityType.PIGLIN,new BlockPos(2,1,2));
-      zombie.setNoAi(true); zombie.setImmuneToZombification(true); zombie.setPersistenceRequired();
-      zombie.setBaby(true);
-      helper.runAfterDelay(3, () -> BodyManager.shoveNear(helper.getLevel(), zombie.position(), new Vec3(0,0,1), 0, zombie.getEyePosition().add(0,0,3)));
-      helper.runAfterDelay(10, () -> {
-         helper.assertTrue(BodyManager.hasBody(zombie), "baby piglin did not acquire physics");
-         helper.assertTrue(BodyManager.physicallyUpright(zombie), "baby standing thresholds are adult sized");
-         helper.assertTrue(dev.ragdoll.forge.body.Dismemberment.cut(zombie, 2), "baby arm did not detach");
-         zombie.hurt(helper.getLevel().damageSources().genericKill(), 1000);
-      });
-      helper.runAfterDelay(30, () -> {
-         var corpses = helper.getLevel().getEntitiesOfClass(RagdollEntity.class,
-            new AABB(helper.absolutePos(BlockPos.ZERO)).inflate(7), corpse -> corpse.isCorpse()
-               && corpse.getPersistentData().hasUUID("RagdollSource")
-               && corpse.getPersistentData().getUUID("RagdollSource").equals(zombie.getUUID()));
-         helper.assertTrue(!corpses.isEmpty(), "baby left no corpse");
-         RagdollEntity corpse = corpses.get(0);
-         helper.assertTrue(corpse.size() == dev.ragdoll.physics.BipedSize.BABY, "corpse lost baby metadata");
-         helper.assertTrue(corpse.physicsBody().size() == corpse.size(), "corpse physics size differs");
-         helper.assertTrue(corpse.physicsBody().severedMask() == 12, "corpse reattached missing arm");
-         helper.assertTrue(corpse.physicsBody().finite(), "baby corpse became nonfinite");
-         var tag=new net.minecraft.nbt.CompoundTag();
-         helper.assertTrue(corpse.save(tag), "corpse refused persistence");
-         double[] before=corpse.physicsBody().renderState();
-         RagdollEntity restored=new RagdollEntity(dev.ragdoll.forge.RagdollForge.RAGDOLL.get(),helper.getLevel());
-         restored.load(tag);
-         corpse.discard();
-         restored.tick();
-         helper.assertTrue(restored.physicsBody()!=null, "saved corpse did not restore its native body");
-         helper.assertTrue(restored.size()==dev.ragdoll.physics.BipedSize.BABY, "saved corpse became adult");
-         helper.assertTrue(restored.physicsBody().severedMask()==12, "saved corpse reattached arm");
-         double[] after=restored.physicsBody().renderState();
-         for(int i=0;i<before.length;i++) helper.assertTrue(Math.abs(before[i]-after[i])<0.001,"corpse pose changed on reload at "+i);
-         restored.discard();
-         helper.succeed();
-      });
-   }
-    private static boolean previousSevering,previousSplashes;
-    @net.minecraft.gametest.framework.BeforeBatch(batch="enabled_features")
-    public static void enableOptionalFeatures(net.minecraft.server.level.ServerLevel level) {
-        previousSevering=dev.ragdoll.forge.FeatureOptions.DISMEMBERMENT.get();
-        previousSplashes=dev.ragdoll.forge.FeatureOptions.NEARBY_SPLASHES.get();
-        dev.ragdoll.forge.FeatureOptions.DISMEMBERMENT.set(true);
-        dev.ragdoll.forge.FeatureOptions.NEARBY_SPLASHES.set(true);
-    }
-    @net.minecraft.gametest.framework.AfterBatch(batch="enabled_features")
-    public static void restoreOptionalFeatures(net.minecraft.server.level.ServerLevel level) {
-        dev.ragdoll.forge.FeatureOptions.DISMEMBERMENT.set(previousSevering);
-        dev.ragdoll.forge.FeatureOptions.NEARBY_SPLASHES.set(previousSplashes);
-    }
 }

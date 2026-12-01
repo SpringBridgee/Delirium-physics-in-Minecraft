@@ -20,8 +20,8 @@ public final class Bleeding {
         if(entry!=null)add(owner,body,entry.part(),entry.world(),Math.min(160,40+(int)(damage*8)),false,kind);
     }
 
-    public static void gunHit(Entity owner,NmBody body,Wounds.Entry entry,float damage) {
-        if(entry!=null)add(owner,body,entry.part(),entry.world(),Math.min(160,40+(int)(damage*8)),false,"gun");
+    static void gunHit(Entity owner, NmBody body, int part, double[] point, float damage) {
+        add(owner, body, part, point, Math.min(160, 40 + (int) (damage * 8)), false, "gun");
     }
 
     public static void sever(Entity owner,NmBody body,int upper) {

@@ -11,12 +11,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
 
 /**
  * Arrows stuck where they really hit (on the struck body box, in its model space, so they ride
@@ -46,6 +48,38 @@ public final class Wounds {
 
     public static Entry entry(double[] state, double[] from, double[] dir, double maxLen, BipedSize size) {
         return entry(state, from, dir, maxLen, size, false);
+    }
+
+    public static Entry entry(double[] state, Vec3 from, Vec3 to, BipedSize size) {
+        Vec3 direction = to.subtract(from);
+        double length = direction.length();
+        return length < 1e-6 ? null : entry(state, HostEnvironment.xyz(from), HostEnvironment.xyz(direction), length, size);
+    }
+
+    /** Closest exposed point on any oriented part box, for AI attacks that aim at a target rather than a crosshair. */
+    static Entry nearest(double[] state, Vec3 from, double reach, BipedSize size, Predicate<Vec3> exposed) {
+        double bestDistance = reach * reach;
+        Entry best = null;
+        double[] start = HostEnvironment.xyz(from);
+        for (int part = 0; part < Skeleton.PARTS; part++) {
+            int offset = part * 7;
+            double[] position = {state[offset], state[offset + 1], state[offset + 2]};
+            double[] rotation = {state[offset + 3], state[offset + 4], state[offset + 5], state[offset + 6]};
+            double scale = size.part(part);
+            double[] local = M.mul(M.rot(M.qConj(rotation), M.sub(start, position)), 1 / scale);
+            for (int axis = 0; axis < 3; axis++) {
+                local[axis] = M.clamp(local[axis], Skeleton.LMIN[part][axis], Skeleton.LMAX[part][axis]);
+            }
+            double[] world = M.add(position, M.rot(rotation, M.mul(local, scale)));
+            Vec3 point = HostEnvironment.vector(world);
+            double distance = from.distanceToSqr(point);
+            if (distance < bestDistance && exposed.test(point)) {
+                double[] direction = M.rot(M.qConj(rotation), M.norm(M.sub(world, start)));
+                best = new Entry(part, world, local, direction);
+                bestDistance = distance;
+            }
+        }
+        return best;
     }
 
     public static Entry entry(double[] state, double[] from, double[] dir, double maxLen, BipedSize size, boolean slimLimbs) {

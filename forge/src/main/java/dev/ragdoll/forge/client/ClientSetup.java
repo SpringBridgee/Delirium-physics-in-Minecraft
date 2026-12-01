@@ -67,23 +67,24 @@ public final class ClientSetup {
         public static void tick(TickEvent.ClientTickEvent event) {
             if (event.phase != TickEvent.Phase.END) return;
             Minecraft mc = Minecraft.getInstance();
-            if (mc.level != null && !mc.isPaused()) {
-                ClientBodies.tick(mc.level);ClientBlood.tick(mc.level);
-            }
+            if (mc.level != null && !mc.isPaused()) {ClientBodies.tick(mc.level);ClientBlood.tick(mc.level);}
         }
 
         @SubscribeEvent
         public static void leave(EntityLeaveLevelEvent event) {
             if (event.getLevel().isClientSide()) { ClientBodies.remove(event.getEntity().getId());
                 BodyBlood.remove(event.getEntity().getId());
-                if(event.getEntity() instanceof LivingEntity living) {RunPose.remove(living);AnimatedPose.remove(living);}
+                if (event.getEntity() instanceof LivingEntity living) {
+                    AnimatedPose.remove(living);
+                    RunPose.remove(living);
+                    dev.ragdoll.forge.body.AnimationCombat.remove(living);
+                }
             }
         }
 
         @SubscribeEvent
         public static void loggedOut(ClientPlayerNetworkEvent.LoggingOut event) {
             ClientBodies.clear();
-            CombatPose.clear();
             AnimatedPose.clear();
             ClientWounds.clear();
             ClientBlood.clear();
