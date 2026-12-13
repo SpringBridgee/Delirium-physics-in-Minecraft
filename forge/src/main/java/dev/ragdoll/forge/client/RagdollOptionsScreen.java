@@ -7,6 +7,7 @@ import dev.ragdoll.forge.BloodOptions.Style;
 import dev.ragdoll.forge.CorpseEquipmentOptions;
 import dev.ragdoll.forge.CorpseEquipmentOptions.PhysicalDrops;
 import dev.ragdoll.forge.CorpseEquipmentOptions.Pickup;
+import dev.ragdoll.forge.CorpseEquipmentOptions.ExpiredEquipment;
 import dev.ragdoll.forge.DismembermentOptions;
 import dev.ragdoll.forge.DismembermentOptions.Trigger;
 import dev.ragdoll.forge.RagdollOptions;
@@ -79,6 +80,7 @@ final class RagdollOptionsScreen extends Screen {
     private Style bloodStyle;
     private MistStyle bloodMist;
     private Boolean groundBlood;
+    private Boolean waterBlood;
     private Boolean bodyBlood;
     private Boolean armorBlood;
     private Boolean wounds;
@@ -86,6 +88,7 @@ final class RagdollOptionsScreen extends Screen {
     private Boolean skeletonBlood;
     private PhysicalDrops dropsScope;
     private Pickup pickupMode;
+    private ExpiredEquipment expiredEquipment;
 
     private boolean local;
     private boolean ragdollEditable;
@@ -170,6 +173,7 @@ final class RagdollOptionsScreen extends Screen {
                         : BloodOptions.SUBTLE_BLOOD_MIST.get() ? MistStyle.SUBTLE : MistStyle.NORMAL;
             }
             if (groundBlood == null) groundBlood = BloodOptions.GROUND_BLOOD.get();
+            if (waterBlood == null) waterBlood = BloodOptions.WATER_BLOOD.get();
             if (bodyBlood == null) bodyBlood = BloodOptions.BODY_BLOOD.get();
             if (armorBlood == null) armorBlood = BloodOptions.ARMOR_BLOOD.get();
             if (wounds == null) wounds = BloodOptions.WOUNDS.get();
@@ -178,6 +182,8 @@ final class RagdollOptionsScreen extends Screen {
             if (continuousBleeding == null) continuousBleeding = BloodOptions.CONTINUOUS_BLEEDING.get();
             if (skeletonBlood == null) skeletonBlood = BloodOptions.SKELETON_BLOOD.get();
         }
+        if (expiredEquipment == null) expiredEquipment = CorpseEquipmentOptions.SERVER.isLoaded()
+                ? CorpseEquipmentOptions.EXPIRED_EQUIPMENT.get() : ExpiredEquipment.CLEAR;
         if (dropsScope == null) dropsScope = CorpseEquipmentOptions.physicalDrops();
         if (pickupMode == null) {
             pickupMode = CorpseEquipmentOptions.rightClickPickup() ? Pickup.RIGHT_CLICK : Pickup.AUTOMATIC;
@@ -300,6 +306,14 @@ final class RagdollOptionsScreen extends Screen {
                 addContentWidget(ground, y);
                 y += ROW_HEIGHT;
 
+                var water = CycleButton.onOffBuilder(!Boolean.FALSE.equals(waterBlood))
+                        .create(left, 0, innerWidth, 20, label("water_blood"),
+                                (button, value) -> waterBlood = value);
+                water.active = bloodClientLoaded;
+                water.setTooltip(Tooltip.create(label("water_blood_hint")));
+                addContentWidget(water, y);
+                y += ROW_HEIGHT;
+
                 var body = CycleButton.onOffBuilder(!Boolean.FALSE.equals(bodyBlood))
                         .create(left, 0, halfWidth, 20, label("body_blood"),
                                 (button, value) -> bodyBlood = value);
@@ -352,6 +366,15 @@ final class RagdollOptionsScreen extends Screen {
                                 (button, value) -> pickupMode = value);
                 configureServerWidget(collect, dropsEditable, CorpseEquipmentOptions.SERVER.isLoaded(), "pickup_hint");
                 addContentWidget(collect, y);
+                y += ROW_HEIGHT + 6;
+
+                var expiry = CycleButton.<ExpiredEquipment>builder(value -> label(
+                                value == ExpiredEquipment.CLEAR ? "expiry_clear" : "expiry_drop"))
+                        .withValues(ExpiredEquipment.values()).withInitialValue(expiredEquipment)
+                        .create(left, 0, innerWidth, 20, label("expiry_mode"),
+                                (button, value) -> expiredEquipment = value);
+                configureServerWidget(expiry, dropsEditable, CorpseEquipmentOptions.SERVER.isLoaded(), "expiry_hint");
+                addContentWidget(expiry, y);
                 y += ROW_HEIGHT + 6;
 
                 for (FormattedCharSequence line : font.split(label("drops_merge_note"), innerWidth)) {
@@ -407,6 +430,7 @@ final class RagdollOptionsScreen extends Screen {
         if (bloodClientLoaded && BloodOptions.CLIENT.isLoaded()) {
             if (hurtRedTint != null) BloodOptions.HURT_RED_TINT.set(hurtRedTint);
             if (groundBlood != null) BloodOptions.GROUND_BLOOD.set(groundBlood);
+            if (waterBlood != null) BloodOptions.WATER_BLOOD.set(waterBlood);
             if (bodyBlood != null) BloodOptions.BODY_BLOOD.set(bodyBlood);
             if (armorBlood != null) BloodOptions.ARMOR_BLOOD.set(armorBlood);
             if (wounds != null) BloodOptions.WOUNDS.set(wounds);
@@ -432,7 +456,9 @@ final class RagdollOptionsScreen extends Screen {
             boolean pickupChanged = pickupMode != null && CorpseEquipmentOptions.PICKUP.get() != pickupMode;
             if (scopeChanged) CorpseEquipmentOptions.PHYSICAL_DROPS.set(dropsScope);
             if (pickupChanged) CorpseEquipmentOptions.PICKUP.set(pickupMode);
-            if (scopeChanged || pickupChanged) CorpseEquipmentOptions.SERVER.save();
+            boolean expiryChanged = expiredEquipment != null && CorpseEquipmentOptions.EXPIRED_EQUIPMENT.get() != expiredEquipment;
+            if (expiryChanged) CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(expiredEquipment);
+            if (scopeChanged || pickupChanged || expiryChanged) CorpseEquipmentOptions.SERVER.save();
         }
         onClose();
     }

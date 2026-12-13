@@ -27,14 +27,18 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 @PrefixGameTestTemplate(false)
 public final class CorpseEquipmentGameTests {
     private static double previousChance;
+    private static dev.ragdoll.forge.CorpseEquipmentOptions.ExpiredEquipment previousExpiry;
     @net.minecraft.gametest.framework.BeforeBatch(batch="defaultBatch")
     public static void keepHandsForLootTests(net.minecraft.server.level.ServerLevel level) {
+        previousExpiry=dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.get();
         previousChance=dev.ragdoll.forge.CorpseEquipmentOptions.RELEASE_CHANCE.get();
         dev.ragdoll.forge.CorpseEquipmentOptions.RELEASE_CHANCE.set(0d);
+        dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(dev.ragdoll.forge.CorpseEquipmentOptions.ExpiredEquipment.DROP);
     }
     @net.minecraft.gametest.framework.AfterBatch(batch="defaultBatch")
     public static void restoreChance(net.minecraft.server.level.ServerLevel level) {
         dev.ragdoll.forge.CorpseEquipmentOptions.RELEASE_CHANCE.set(previousChance);
+        dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(previousExpiry);
     }
 
     @GameTest(template="empty5x5", timeoutTicks=40)
@@ -91,6 +95,61 @@ public final class CorpseEquipmentGameTests {
             MinecraftForge.EVENT_BUS.unregister(listener);
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty5x5", timeoutTicks = 40, batch = "disarm_transfer")
+    public static void rejectedInjuryDropPreservesWeaponForRetry(GameTestHelper helper) {
+        var mob = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+        mob.setLeftHanded(false);
+        var weapon = new ItemStack(Items.IRON_SWORD);
+        weapon.setDamageValue(17);
+        weapon.setHoverName(Component.literal("Injury rollback"));
+        mob.setItemInHand(InteractionHand.MAIN_HAND, weapon);
+        var body = BodyManager.ensure(mob, helper.getLevel()).body;
+        java.util.function.Consumer<EntityJoinLevelEvent> reject = event -> {
+            if (event.getEntity() instanceof ItemEntity item && ItemStack.matches(item.getItem(), weapon)) event.setCanceled(true);
+        };
+        MinecraftForge.EVENT_BUS.addListener(reject);
+        try {
+            CorpseEquipment.releaseMobHand(mob, body, InteractionHand.MAIN_HAND, false);
+            helper.assertTrue(ItemStack.matches(mob.getMainHandItem(), weapon), "rejected spawn lost the weapon");
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(reject);
+        }
+        CorpseEquipment.releaseMobHand(mob, body, InteractionHand.MAIN_HAND, false);
+        var drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, mob.getBoundingBox().inflate(4),
+                item -> ItemStack.matches(item.getItem(), weapon));
+        helper.assertTrue(mob.getMainHandItem().isEmpty() && drops.size() == 1,
+                "retry did not transfer exactly one weapon with its metadata");
+        helper.succeed();
+    }
+
+    @GameTest(template="empty5x5", timeoutTicks=40)
+    public static void injuredArmsCannotAttackOrRaiseShieldAndRecoverPickup(GameTestHelper h) {
+        var mob=h.spawnWithNoFreeWill(EntityType.ZOMBIE,new BlockPos(2,1,2));
+        mob.setLeftHanded(false);
+        var target=h.spawnWithNoFreeWill(EntityType.COW,new BlockPos(3,1,2));
+        var body=BodyManager.ensure(mob,h.getLevel()).body;
+        mob.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(Items.SHIELD));
+        mob.startUsingItem(InteractionHand.OFF_HAND);
+        LimbInjuries.hit(mob,dev.ragdoll.physics.Skeleton.L_UARM,mob.getMaxHealth());
+        LimbInjuries.update(mob,body);
+        h.assertTrue(!mob.isUsingItem() && !mob.isBlocking(),"injured shield arm kept blocking");
+        mob.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(Items.SHIELD));
+        mob.startUsingItem(InteractionHand.OFF_HAND);
+        h.assertTrue(!mob.isUsingItem(),"injured arm raised a replacement shield");
+        h.assertTrue(!LimbInjuries.blocksMelee(mob),"healthy arm lost unarmed attack");
+        LimbInjuries.hit(mob,dev.ragdoll.physics.Skeleton.R_UARM,mob.getMaxHealth());
+        LimbInjuries.update(mob,body);
+        float health=target.getHealth();
+        h.assertTrue(!mob.doHurtTarget(target) && target.getHealth()==health,"two injured arms still dealt melee damage");
+        h.assertTrue(mob.equipItemIfPossible(new ItemStack(Items.IRON_SWORD)).isEmpty(),"injured arm picked up sword");
+        mob.getPersistentData().remove("RagdollRightArmUntil");
+        mob.getPersistentData().remove("RagdollLeftArmUntil");
+        LimbInjuries.update(mob,body);
+        h.assertTrue(!LimbInjuries.blocksMelee(mob),"recovered arms remained blocked");
+        h.assertTrue(!mob.equipItemIfPossible(new ItemStack(Items.IRON_SWORD)).isEmpty(),"recovered hand could not equip sword");
+        h.succeed();
     }
 
     private static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND,
@@ -153,6 +212,24 @@ public final class CorpseEquipmentGameTests {
             h.assertTrue(count==6,"looting duplicated or lost equipment");
             h.succeed();
         } finally {corpse.discard();}
+    }
+
+    @GameTest(template="empty5x5",timeoutTicks=40)
+    public static void expiredEquipmentCanBeClearedWithCorpse(GameTestHelper h) {
+        var prior=dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.get();
+        var corpse=killEquipped(h,0);
+        try {
+            dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(dev.ragdoll.forge.CorpseEquipmentOptions.ExpiredEquipment.CLEAR);
+            var area=corpse.getBoundingBox().inflate(4);
+            h.assertTrue(corpse.dropRemainingEquipment(),"cleanup failed");
+            for(var slot:SLOTS)h.assertTrue(corpse.equipment(slot).isEmpty(),"cleanup retained equipment");
+            h.assertTrue(h.getLevel().getEntitiesOfClass(ItemEntity.class,area,item -> item.getItem().hasCustomHoverName()).isEmpty(),
+                    "clear policy spawned equipment");
+            h.succeed();
+        } finally {
+            dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(prior);
+            corpse.discard();
+        }
     }
 
     @GameTest(template="empty5x5",timeoutTicks=40)
@@ -277,7 +354,7 @@ public final class CorpseEquipmentGameTests {
     }
 
     @GameTest(template = "empty5x5", timeoutTicks = 50, batch = "hyw_death_drop")
-    public static void disarmedSoldierTransfersItsDefaultGunOnceOnDeath(GameTestHelper helper) throws Exception {
+    public static void disarmedSoldierDropsItsDefaultGunBeforeDeath(GameTestHelper helper) throws Exception {
         if (!net.minecraftforge.fml.ModList.get().isLoaded("hundred_years_war")) {
             helper.succeed();
             return;
@@ -303,13 +380,33 @@ public final class CorpseEquipmentGameTests {
         mob.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         restore.invoke(mob);
         ItemStack gun = mob.getMainHandItem().copy();
-        var hyw = dev.ragdoll.forge.compat.HundredYearsWar.stowedHand(mob, EquipmentSlot.MAINHAND);
+        var hyw = dev.ragdoll.forge.compat.HundredYearsWar.stowedEquipment(mob, EquipmentSlot.MAINHAND);
         helper.assertTrue(!gun.isEmpty() && !hyw.isEmpty(), "the fixture lacked its default gun");
         var body = BodyManager.ensure(mob, level).body;
         LimbInjuries.hit(mob, dev.ragdoll.physics.Skeleton.R_UARM, mob.getMaxHealth());
         LimbInjuries.hit(mob, dev.ragdoll.physics.Skeleton.L_UARM, mob.getMaxHealth());
         LimbInjuries.update(mob, body);
         helper.assertTrue(mob.getMainHandItem().isEmpty(), "the soldier was not disarmed");
+        helper.assertTrue(dev.ragdoll.forge.compat.HundredYearsWar.stowedEquipment(mob, EquipmentSlot.MAINHAND).isEmpty(),
+                "disarmed weapon remained in the internal loadout");
+        var immediate = level.getEntitiesOfClass(ItemEntity.class, mob.getBoundingBox().inflate(4),
+                item -> item.getItem().is(gun.getItem()));
+        helper.assertTrue(immediate.size() == 1 && immediate.get(0) instanceof dev.ragdoll.forge.entity.DroppedWeaponEntity,
+                "injury did not immediately create one physical gun");
+        helper.assertTrue(!dev.ragdoll.forge.compat.HundredYearsWar.intrinsicEquipment(mob, immediate.get(0).getItem()),
+                "dropped gun retained the intrinsic ownership marker");
+        mob.getPersistentData().remove("RagdollRightArmUntil");
+        mob.getPersistentData().remove("RagdollLeftArmUntil");
+        LimbInjuries.update(mob, body);
+        restore.invoke(mob);
+        helper.assertTrue(mob.getMainHandItem().isEmpty(), "recovered soldier recreated its dropped default gun");
+        var armor = new java.util.EnumMap<EquipmentSlot, ItemStack>(EquipmentSlot.class);
+        for (var slot : EquipmentSlot.values()) {
+            if (slot.getType() != EquipmentSlot.Type.ARMOR) continue;
+            var equipped = mob.getItemBySlot(slot);
+            if (equipped.isEmpty()) equipped = dev.ragdoll.forge.compat.HundredYearsWar.stowedEquipment(mob, slot);
+            armor.put(slot, dev.ragdoll.forge.compat.HundredYearsWar.copyEquipmentLoot(mob, equipped));
+        }
         double chance = dev.ragdoll.forge.CorpseEquipmentOptions.RELEASE_CHANCE.get();
         try {
             dev.ragdoll.forge.CorpseEquipmentOptions.RELEASE_CHANCE.set(1d);
@@ -320,10 +417,16 @@ public final class CorpseEquipmentGameTests {
         var corpses = level.getEntities(RagdollForge.RAGDOLL.get(),
                 corpse -> corpse.getPersistentData().hasUUID("RagdollSource")
                         && mob.getUUID().equals(corpse.getPersistentData().getUUID("RagdollSource")));
-        helper.assertTrue(corpses.size() == 1 && corpses.get(0).equipment(EquipmentSlot.MAINHAND).is(gun.getItem()),
-                "the default gun disappeared instead of going to the corpse");
-        helper.assertTrue(dev.ragdoll.forge.compat.HundredYearsWar.stowedHand(mob, EquipmentSlot.MAINHAND).isEmpty(),
+        helper.assertTrue(corpses.size() == 1 && corpses.get(0).equipment(EquipmentSlot.MAINHAND).isEmpty(),
+                "death duplicated the already dropped gun");
+        helper.assertTrue(dev.ragdoll.forge.compat.HundredYearsWar.stowedEquipment(mob, EquipmentSlot.MAINHAND).isEmpty(),
                 "Hundred Years War can still drop a copy of the transferred gun");
+        for (var entry : armor.entrySet()) {
+            helper.assertTrue(ItemStack.matches(corpses.get(0).equipment(entry.getKey()), entry.getValue()),
+                    "corpse lost or altered soldier armor: " + entry.getKey());
+            helper.assertTrue(dev.ragdoll.forge.compat.HundredYearsWar.stowedEquipment(mob, entry.getKey()).isEmpty(),
+                    "soldier retained duplicate internal armor: " + entry.getKey());
+        }
         helper.succeedWhen(() -> {
             var drops = level.getEntitiesOfClass(ItemEntity.class, mob.getBoundingBox().inflate(4),
                     item -> item.getItem().is(gun.getItem()));

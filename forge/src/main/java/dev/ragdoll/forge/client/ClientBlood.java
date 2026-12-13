@@ -33,6 +33,44 @@ public final class ClientBlood {
     private static final ArrayDeque<Drop> DROPS=new ArrayDeque<>();
     private static final ArrayDeque<Stain> STAINS=new ArrayDeque<>();
     private static ClientLevel world;
+    private static final ArrayDeque<WaterBlood> WATER = new ArrayDeque<>();
+    private static final class WaterBlood {
+        Vec3 p, previous; int age; float strength;
+        final double phase;
+        WaterBlood(Vec3 p) {
+            this.p=this.previous=p; strength=.35f;
+            phase=RandomSource.create(Double.doubleToLongBits(p.x*31+p.z*17+p.y)).nextDouble()*Math.PI*2;
+        }
+        float density(double x,double z,float time) {
+            double radius=.16+.065*Math.sqrt(time+1);
+            double angle=phase+.002*time, c=Math.cos(angle),s=Math.sin(angle);
+            double u=(x*c-z*s)/radius,v=(x*s+z*c)/radius;
+            double cloud=Math.exp(-2.4*(u*u+v*v));
+            for(int i=0;i<3;i++) {
+                double a=phase+i*2.094;
+                double dx=u-.65*Math.cos(a),dz=v-.65*Math.sin(a);
+                cloud+=.45*Math.exp(-5*(dx*dx+dz*dz));
+            }
+            double tendrils=.78+.22*Math.sin(6*u+Math.sin(v*4)+phase)*Math.sin(v*5-phase);
+            double dilution=.5/(.5+radius*radius);
+            return (float)Math.min(.65,cloud*tendrils*strength*dilution*Math.pow(Math.max(0,1-time/300),1.4));
+        }
+    }
+    private static void waterBlood(ClientLevel level, Vec3 point, ImpactMaterial material) {
+        if (material.isBone() || !BloodOptions.WATER_BLOOD.get()) return;
+        BlockPos pos=BlockPos.containing(point);
+        if (!level.getFluidState(pos).is(net.minecraft.tags.FluidTags.WATER)) return;
+        for(int i=0;i<16 && level.getFluidState(pos.above()).is(net.minecraft.tags.FluidTags.WATER);i++) pos=pos.above();
+        if (level.getFluidState(pos.above()).is(net.minecraft.tags.FluidTags.WATER)
+                || !level.getBlockState(pos.above()).getCollisionShape(level,pos.above()).isEmpty()) return;
+        double y=pos.getY()+level.getFluidState(pos).getHeight(level,pos);
+        Vec3 surface=new Vec3(point.x,y,point.z);
+        for(WaterBlood patch:WATER) if(patch.p.distanceToSqr(surface)<.5) {
+            if(patch.age<20) {patch.strength=Math.min(.8f,patch.strength+.04f);return;}
+        }
+        if(WATER.size()>=32)WATER.removeFirst();
+        WATER.addLast(new WaterBlood(surface));
+    }
     private static final class Drop {
         Vec3 p,previous,v;int age,light;final float radius;final long seed;
         final boolean runoff;
@@ -54,7 +92,7 @@ public final class ClientBlood {
         int lifetime() { return material.isBone() ? FRAGMENT_LIFETIME : LIFETIME; }
     }
     private ClientBlood() {}
-    public static void clear() {DROPS.clear();STAINS.clear();world=null;}
+    public static void clear() {DROPS.clear();STAINS.clear();WATER.clear();world=null;}
     private static void use(ClientLevel level) {if(world!=level){clear();world=level;}}
     public static void spawn(Net.Blood msg) {
         boolean groundBlood = BloodOptions.GROUND_BLOOD.get();
@@ -72,6 +110,9 @@ public final class ClientBlood {
         if (mist && mc.player.distanceToSqr(p) <= 32 * 32) spawnMist(mc.level, p, msg);
         if (!groundBlood) return;
         use(mc.level);
+        if (mc.level.getFluidState(BlockPos.containing(p)).is(net.minecraft.tags.FluidTags.WATER)) {
+            waterBlood(mc.level,p,msg.material());return;
+        }
         var random = RandomSource.create(msg.seed());
         int light = LevelRenderer.getLightColor(mc.level, BlockPos.containing(p));
         double spread=drip?.015:.12;
@@ -107,17 +148,34 @@ public final class ClientBlood {
         use(level);
         for(Iterator<Drop> it=DROPS.iterator();it.hasNext();) {
             Drop d=it.next();
-            if(++d.age>80 || !level.hasChunkAt(BlockPos.containing(d.p)) || !level.getFluidState(BlockPos.containing(d.p)).isEmpty()) {it.remove();continue;}
+            if(++d.age>80 || !level.hasChunkAt(BlockPos.containing(d.p))) {it.remove();continue;}
+            if(!level.getFluidState(BlockPos.containing(d.p)).isEmpty()) {waterBlood(level,d.p,d.material);it.remove();continue;}
             d.previous=d.p;d.v=d.v.add(0,-.025,0).scale(.98);
             Vec3 end=d.p.add(d.v);
             var hit=level.clip(new ClipContext(d.p,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.ANY,Minecraft.getInstance().player));
             if(hit.getType()!=HitResult.Type.MISS) {
-                if(hit.getDirection()==Direction.UP && level.getFluidState(hit.getBlockPos()).isEmpty()) stain(level,hit.getLocation(),d);
+                if(level.getFluidState(hit.getBlockPos()).is(net.minecraft.tags.FluidTags.WATER))
+                    waterBlood(level,hit.getLocation().add(0,-.01,0),d.material);
+                else if(hit.getDirection()==Direction.UP && level.getFluidState(hit.getBlockPos()).isEmpty()) stain(level,hit.getLocation(),d);
                 it.remove();
             } else {
                 d.p = end;
                 d.light = LevelRenderer.getLightColor(level, BlockPos.containing(end));
             }
+        }
+        if(!BloodOptions.WATER_BLOOD.get()) WATER.clear();
+        for(var it=WATER.iterator();it.hasNext();) {
+            WaterBlood patch=it.next();patch.previous=patch.p;
+            BlockPos pos=BlockPos.containing(patch.p.add(0,-.05,0));
+            if(++patch.age>=300 || !level.hasChunkAt(pos)
+                    || !level.getFluidState(pos).is(net.minecraft.tags.FluidTags.WATER)) {it.remove();continue;}
+            Vec3 flow=level.getFluidState(pos).getFlow(level,pos).multiply(.025,0,.025);
+            Vec3 next=patch.p.add(flow);
+            BlockPos dest=BlockPos.containing(next.add(0,-.05,0));
+            var fluid=level.getFluidState(dest);
+            if(level.hasChunkAt(dest) && fluid.is(net.minecraft.tags.FluidTags.WATER)
+                    && level.getFluidState(dest.above()).isEmpty())
+                patch.p=new Vec3(next.x,dest.getY()+fluid.getHeight(level,dest),next.z);
         }
         for(Iterator<Stain> it=STAINS.iterator();it.hasNext();) {
             Stain s=it.next();s.age++;
@@ -175,7 +233,7 @@ public final class ClientBlood {
     public static void render(RenderLevelStageEvent event) {
         if(!dev.ragdoll.forge.BloodOptions.GROUND_BLOOD.get()){clear();return;}
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || world==null || Minecraft.getInstance().level!=world)return;
-        if(DROPS.isEmpty() && STAINS.isEmpty())return;
+        if(DROPS.isEmpty() && STAINS.isEmpty() && WATER.isEmpty())return;
         var oldShader = RenderSystem.getShader();
         int oldTexture = RenderSystem.getShaderTexture(0), oldLightmap = RenderSystem.getShaderTexture(2);
         RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();RenderSystem.enableDepthTest();RenderSystem.depthMask(false);
@@ -218,9 +276,37 @@ public final class ClientBlood {
                 vertex(b,matrix,center.add(Math.cos(c)*s.radius*s.edge[j],0,Math.sin(c)*s.radius*s.edge[j]),red*.8f,.005f,.01f,alpha*.8f,s.light);
             }
         }
+        for(WaterBlood patch:WATER) {
+            if(patch.p.distanceToSqr(camera)>48*48)continue;
+            float time=patch.age+event.getPartialTick();
+            Vec3 origin=patch.previous.lerp(patch.p,event.getPartialTick());
+            double radius=.16+.065*Math.sqrt(time+1), extent=radius*1.7;
+            // A continuous density field gives translucent wisps without visible square patches.
+            // Align tiles to block boundaries so the effect cannot smear onto a dry riverbank.
+            double step=.25;
+            double minX=Math.floor((origin.x-extent)/step)*step,minZ=Math.floor((origin.z-extent)/step)*step;
+            for(double x=minX;x<origin.x+extent;x+=step)for(double z=minZ;z<origin.z+extent;z+=step) {
+                BlockPos pos=BlockPos.containing(x+step/2,origin.y-.05,z+step/2);
+                var fluid=world.getFluidState(pos);
+                if(!fluid.is(net.minecraft.tags.FluidTags.WATER) || !world.getFluidState(pos.above()).isEmpty()
+                        || !world.getBlockState(pos).getCollisionShape(world,pos).isEmpty())continue;
+                float a0=patch.density(x-origin.x,z-origin.z,time),a1=patch.density(x+step-origin.x,z-origin.z,time);
+                float a2=patch.density(x+step-origin.x,z+step-origin.z,time),a3=patch.density(x-origin.x,z+step-origin.z,time);
+                if(Math.max(Math.max(a0,a1),Math.max(a2,a3))<.003)continue;
+                double y=pos.getY()+fluid.getHeight(world,pos)+.006;
+                Vec3 p0=new Vec3(x,y,z).subtract(camera),p1=p0.add(step,0,0),p2=p0.add(step,0,step),p3=p0.add(0,0,step);
+                int light=LevelRenderer.getLightColor(world,pos.above());
+                waterVertex(b,matrix,p0,a0,light);waterVertex(b,matrix,p1,a1,light);waterVertex(b,matrix,p2,a2,light);
+                waterVertex(b,matrix,p2,a2,light);waterVertex(b,matrix,p3,a3,light);waterVertex(b,matrix,p0,a0,light);
+            }
+        }
         if (pixelStyle) renderPixelDrops(b, matrix, event, camera);
         else renderDetailedDrops(b, matrix, event.getPartialTick(), camera);
         BufferUploader.drawWithShader(b.end());
+    }
+
+    private static void waterVertex(BufferBuilder b,Matrix4f matrix,Vec3 p,float alpha,int light) {
+        vertex(b,matrix,p,.36f-.12f*alpha,.012f,.024f,alpha,light);
     }
 
     private static void renderBoneFragment(BufferBuilder b, Matrix4f matrix, Stain fragment, Vec3 center) {

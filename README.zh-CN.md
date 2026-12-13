@@ -79,9 +79,9 @@
 
 ## 当前进度
 
-[Forge v0.3.8 更新记录](CHANGELOG.md#forge-v038-更新)
+[Forge v0.3.9 更新记录](CHANGELOG.md#forge-v039-更新)
 
-早期实验版本。支持 Minecraft 1.20.1 的 Forge（已发布 0.3.8）和 Fabric（已发布 0.3.1），仅限 Windows x64。
+早期实验版本。支持 Minecraft 1.20.1 的 Forge（已发布 0.3.9）和 Fabric（已发布 0.3.1），仅限 Windows x64。
 
 已经能用的（通过了无头测试，游戏内的实际手感还在试）：
 
@@ -118,7 +118,7 @@
 
 ## 游玩
 
-Windows x64 的 Forge 版本支持在单人世界内导出。把发布的 JAR 放入 `mods`，进入世界后按 T 打开聊天栏，点击 `/ragdoll-export`，粘贴**直接包含 `GTAIV.exe` 的文件夹**的完整路径，再按回车。导出和启用状态会显示在聊天栏。
+Windows x64 的 Forge 版本支持在单人世界内导出。把发布的 JAR 放入 `mods`，将[配套 SDK](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.3.8/delirium_physics.dll) 放入 `config/activeragdoll`。进入世界后按 T 打开聊天栏，点击 `/ragdoll-export`，粘贴**直接包含 `GTAIV.exe` 的文件夹**的完整路径，再按回车。导出和启用状态会显示在聊天栏。
 
 从 [Releases](../../releases) 下载模组。独立服务器、Fabric 和旧版 Forge 请按 [安装文档](docs/install.md) 手动配置。
 

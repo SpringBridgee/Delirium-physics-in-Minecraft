@@ -49,6 +49,8 @@
   "activeragdoll.options.cuts_on": "On",
   "activeragdoll.options.dismemberment_hint": "On also allows sword and axe cuts. Changing this setting only affects new cuts.",
   "activeragdoll.options.dismemberment_sdk": "Install the Delirium SDK with detached body support to enable dismemberment.",
+  "activeragdoll.options.water_blood": "Water blood",
+  "activeragdoll.options.water_blood_hint": "With ground blood enabled, blood spreads across the water, drifts with the current and fades.",
   "activeragdoll.options.ground_blood": "Ground blood",
   "activeragdoll.options.blood_mist": "Blood mist",
   "activeragdoll.options.blood_mist_normal": "Normal",
@@ -83,5 +85,9 @@
   "activeragdoll.options.section.bleeding": "Bleeding Mechanics (Server)",
   "activeragdoll.options.section.drops": "Item Physics & Pickup",
   "activeragdoll.options.drops_merge_note": "Note: Physical item drops automatically merge nearby identical stacks. Locked server options require opening a singleplayer world.",
-  "entity.activeragdoll.ragdoll": "Ragdoll"
+  "entity.activeragdoll.ragdoll": "Ragdoll",
+  "activeragdoll.options.expiry_mode": "Remaining corpse equipment",
+  "activeragdoll.options.expiry_clear": "Clear with corpse",
+  "activeragdoll.options.expiry_drop": "Drop on ground",
+  "activeragdoll.options.expiry_hint": "Choose what happens to unclaimed armor and other equipment when a corpse expires. Already dropped items are unaffected."
 }

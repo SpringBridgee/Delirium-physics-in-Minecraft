@@ -130,24 +130,37 @@ public final class CorpseEquipment {
     }
 
     static void releaseMobHand(Mob mob, NmBody body, InteractionHand hand, boolean left) {
-        ItemStack held = mob.getItemInHand(hand);
+        EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+        ItemStack visible = mob.getItemInHand(hand);
+        ItemStack held = visible.isEmpty() ? HundredYearsWar.stowedEquipment(mob, slot) : visible;
         if (held.isEmpty()) return;
-        boolean intrinsic = HundredYearsWar.intrinsicEquipment(mob, held);
+        boolean intrinsic = visible.isEmpty() || HundredYearsWar.intrinsicEquipment(mob, held);
+        ItemStack stowed = intrinsic ? HundredYearsWar.stowedEquipment(mob, slot).copy() : ItemStack.EMPTY;
+        ItemStack loot = intrinsic ? HundredYearsWar.copyEquipmentLoot(mob, held) : held;
         if (mob.isUsingItem() && mob.getUsedItemHand() == hand) mob.stopUsingItem();
-        // A spawn callback can cause another hit or death. Detach the slot before exposing a drop.
+        // Detach both ownership records before spawn callbacks can re-enter injury or death handling.
+        boolean droppedDefault = mob.getPersistentData().getBoolean("RagdollDroppedDefaultWeapon");
+        if (intrinsic) {
+            HundredYearsWar.clearStowedEquipment(mob, slot);
+            if (slot == EquipmentSlot.MAINHAND) mob.getPersistentData().putBoolean("RagdollDroppedDefaultWeapon", true);
+        }
         mob.setItemInHand(hand, ItemStack.EMPTY);
         int part = left ? Skeleton.L_LARM : Skeleton.R_LARM;
-        boolean transferred = intrinsic;
+        boolean transferred = false;
         try {
-            if (!intrinsic) {
-                double[] pose = body.renderState();
-                Vec3 at = grip(pose, part, left, body.size().part(part));
-                Quaternionf orientation = heldOrientation(pose, part, left, held);
-                transferred = dropPhysical(mob, held, at, releaseVelocity(HostEnvironment.vector(body.motionMc()).scale(.05)),
-                        left, (float) body.size().part(part), orientation, new Vector3f());
-            }
+            double[] pose = body.renderState();
+            Vec3 at = grip(pose, part, left, body.size().part(part));
+            Quaternionf orientation = heldOrientation(pose, part, left, held);
+            transferred = dropPhysical(mob, loot, at, releaseVelocity(HostEnvironment.vector(body.motionMc()).scale(.05)),
+                    left, (float) body.size().part(part), orientation, new Vector3f());
         } finally {
-            if (!transferred) mob.setItemInHand(hand, held);
+            if (!transferred) {
+                if (intrinsic) {
+                    HundredYearsWar.setStowedEquipment(mob, slot, stowed);
+                    mob.getPersistentData().putBoolean("RagdollDroppedDefaultWeapon", droppedDefault);
+                }
+                mob.setItemInHand(hand, visible);
+            }
         }
     }
 
@@ -232,7 +245,7 @@ public final class CorpseEquipment {
         drop.setInitialOrientation(orientation);
         var state = ItemPhysics.state(drop);
         if (state != null && orientation != null) state.initializePose(orientation, spin);
-        drop.lifespan=stack.getEntityLifespan(owner.level());
+        drop.lifespan = Math.min(stack.getEntityLifespan(owner.level()), RagdollEntity.CORPSE_LIFETIME);
         drop.setDeltaMovement(velocity);
         drop.setDefaultPickUpDelay();
         return owner.level().addFreshEntity(drop);

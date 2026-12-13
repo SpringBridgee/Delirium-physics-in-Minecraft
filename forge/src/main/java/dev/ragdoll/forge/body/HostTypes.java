@@ -62,6 +62,16 @@ public final class HostTypes {
       return entity.isSleeping() || usesVanillaSwimming(entity);
    }
 
+   /** Keep vanilla movement and buoyancy while an intact living host is swimming. */
+   public static boolean swimming(Entity entity) {
+      // Sample blocks on both sides: remote entities do not reliably update vanilla fluid heights.
+      // Surface swimmers can have only their feet submerged; touching a deep riverbed is not wading.
+      double surface = BodyIO.waterSurface(entity.level(), new double[]{entity.getX(), entity.getY(), entity.getZ()});
+      double depth = surface - entity.getY();
+      return Double.isFinite(surface) && depth > .08
+         && (!entity.onGround() || depth > entity.getBbHeight() * .35);
+   }
+
    public static boolean usesVanillaSwimming(Entity entity) {
       return entity.getType() == EntityType.DROWNED && entity.isSwimming();
    }
