@@ -83,5 +83,9 @@
   "activeragdoll.options.section.bleeding": "出血机制（服务端）",
   "activeragdoll.options.section.drops": "掉落物物理与拾取",
   "activeragdoll.options.drops_merge_note": "提示：物理掉落物会自动在范围内合并同种物品堆叠。带锁定的服务端选项需进入单人世界后修改。",
-  "entity.activeragdoll.ragdoll": "布娃娃"
+  "entity.activeragdoll.ragdoll": "布娃娃",
+  "activeragdoll.options.expiry_mode": "尸体剩余装备",
+  "activeragdoll.options.expiry_clear": "随尸体清理",
+  "activeragdoll.options.expiry_drop": "掉落到地上",
+  "activeragdoll.options.expiry_hint": "尸体到期时处理尚未取走的盔甲和其他装备；提前掉落的物品不受影响。"
 }

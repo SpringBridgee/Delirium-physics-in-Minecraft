@@ -13,6 +13,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LivingEntity.class)
 abstract class ZombieDamageMixin {
+    @Inject(method = "startUsingItem", at = @At("HEAD"), cancellable = true)
+    private void activeragdoll$requireGrip(net.minecraft.world.InteractionHand hand, CallbackInfo ci) {
+        if ((Object)this instanceof Mob mob && dev.ragdoll.forge.body.LimbInjuries.blocksHandUse(mob, hand)) ci.cancel();
+    }
+
+    @Inject(method = "isBlocking", at = @At("HEAD"), cancellable = true)
+    private void activeragdoll$requireShieldGrip(CallbackInfoReturnable<Boolean> cir) {
+        if ((Object)this instanceof Mob mob && mob.isUsingItem()
+                && dev.ragdoll.forge.body.LimbInjuries.blocksHandUse(mob, mob.getUsedItemHand())) cir.setReturnValue(false);
+    }
+
     @Inject(method = "isInWall", at = @At("HEAD"), cancellable = true)
     private void activeragdoll$checkPhysicalHead(CallbackInfoReturnable<Boolean> cir) {
         if ((Object) this instanceof Mob mob && mob.level() instanceof ServerLevel level

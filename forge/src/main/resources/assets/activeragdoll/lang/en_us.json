@@ -83,5 +83,9 @@
   "activeragdoll.options.section.bleeding": "Bleeding Mechanics (Server)",
   "activeragdoll.options.section.drops": "Item Physics & Pickup",
   "activeragdoll.options.drops_merge_note": "Note: Physical item drops automatically merge nearby identical stacks. Locked server options require opening a singleplayer world.",
-  "entity.activeragdoll.ragdoll": "Ragdoll"
+  "entity.activeragdoll.ragdoll": "Ragdoll",
+  "activeragdoll.options.expiry_mode": "Remaining corpse equipment",
+  "activeragdoll.options.expiry_clear": "Clear with corpse",
+  "activeragdoll.options.expiry_drop": "Drop on ground",
+  "activeragdoll.options.expiry_hint": "Choose what happens to unclaimed armor and other equipment when a corpse expires. Already dropped items are unaffected."
 }

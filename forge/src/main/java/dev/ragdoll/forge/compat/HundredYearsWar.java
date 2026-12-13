@@ -108,8 +108,8 @@ public final class HundredYearsWar {
         }
     };
 
-    /** Reads the actual default weapon, including one temporarily stowed by an arm injury. */
-    public static ItemStack stowedHand(LivingEntity entity, EquipmentSlot slot) {
+    /** Reads the default equipment for any slot, including temporarily hidden equipment. */
+    public static ItemStack stowedEquipment(LivingEntity entity, EquipmentSlot slot) {
         var loadout = LOADOUT.get(entity.getClass());
         if (loadout.isEmpty()) return ItemStack.EMPTY;
         try {
@@ -119,7 +119,7 @@ public final class HundredYearsWar {
         }
     }
 
-    public static ItemStack copyHandLoot(LivingEntity entity, ItemStack stack) {
+    public static ItemStack copyEquipmentLoot(LivingEntity entity, ItemStack stack) {
         var loadout = LOADOUT.get(entity.getClass());
         if (loadout.isEmpty()) return stack.copy();
         try {
@@ -130,11 +130,16 @@ public final class HundredYearsWar {
     }
 
     /** Commit once after the corpse has joined the level, before the soldier rolls its own loot. */
-    public static void clearStowedHand(LivingEntity entity, EquipmentSlot slot) {
+    public static void clearStowedEquipment(LivingEntity entity, EquipmentSlot slot) {
+        setStowedEquipment(entity, slot, ItemStack.EMPTY);
+    }
+
+    /** Restore ownership when a physical equipment spawn is rejected. */
+    public static void setStowedEquipment(LivingEntity entity, EquipmentSlot slot, ItemStack stack) {
         var loadout = LOADOUT.get(entity.getClass());
         if (loadout.isEmpty()) return;
         try {
-            loadout.get().set.invoke(entity, slot, ItemStack.EMPTY);
+            loadout.get().set.invoke(entity, slot, stack);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Cannot detach soldier equipment", e);
         }

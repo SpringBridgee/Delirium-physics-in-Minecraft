@@ -205,6 +205,27 @@ public final class McRig {
         return fk(local, root);
     }
 
+    /** Continuous surface stroke, shared by rendering and physics handoff. */
+    public static double[][] swimmingPose(double[] hips, double yaw, double phase) {
+        double[][] local = new double[BONES][];
+        for (int b = 0; b < BONES; b++) local[b] = M.qId();
+        local[HIPS] = M.qMul(qz(nmYaw(yaw)), qx(1.05));
+        local[HEAD_B] = qx(-.65);
+        for (int side = 0; side < 2; side++) {
+            double cycle = phase + side * Math.PI;
+            double stroke = Math.sin(cycle);
+            int arm = side == 0 ? L_ARM : R_ARM;
+            int fore = side == 0 ? L_FORE : R_FORE;
+            int thigh = side == 0 ? L_UPLEG : R_UPLEG;
+            int shin = side == 0 ? L_LEG : R_LEG;
+            local[arm] = M.qMul(qy((side == 0 ? -.3 : .3)), qx(-1.5 + 1.1 * stroke));
+            local[fore] = qx(-.35 - .65 * Math.max(0, stroke));
+            local[thigh] = qx(.28 * Math.sin(cycle * 3));
+            local[shin] = qx(.12 + .35 * Math.max(0, -Math.sin(cycle * 3)));
+        }
+        return fk(local, hips);
+    }
+
     /** Targets each hand separately, keeping a bend at the elbows. */
     static double[][] reachingArms(double[][] pose, double[] aim) {
         double[][] target = pose.clone();

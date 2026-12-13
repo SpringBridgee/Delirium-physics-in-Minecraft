@@ -351,6 +351,9 @@ public final class ItemPhysics {
                 return;
             }
             if (item.level() instanceof ServerLevel level) {
+                // Keep vanilla age, saving, expiry events and infinite-lifetime sentinels.
+                // Cap loaded items too, and never extend a shorter item-specific lifetime.
+                item.lifespan = Math.min(item.lifespan, dev.ragdoll.forge.entity.RagdollEntity.CORPSE_LIFETIME);
                 beforeVanilla = item.getDeltaMovement();
                 if (world != null) return;
                 DropWorld nativeWorld = DropWorld.get(level, item.position());
@@ -391,6 +394,12 @@ public final class ItemPhysics {
                     } else {
                         spin.set((float) launchVel.z * 9, 0, (float) -launchVel.x * 9);
                     }
+                }
+                // A perfectly upright, motionless long item can balance forever on its narrow end.
+                // Give an otherwise spinless release a small angular impulse, without snapping its pose.
+                if (shape.y() > 2 * Math.max(shape.x(), shape.z()) && spin.lengthSquared() < 1e-6f
+                        && Math.abs(new Vector3f(0, 1, 0).rotate(rotation).y) > .95f) {
+                    spin.set(1.5f, 0, .7f);
                 }
                 Vec3 center = DropWorld.resolveSpawnCenter(level, shape, spawnPos, rotation);
                 if (thrower != null) {

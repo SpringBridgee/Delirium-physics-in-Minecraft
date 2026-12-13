@@ -54,6 +54,20 @@ public final class LimbInjuries {
         return stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem || stack.is(TWO_HANDED);
     }
 
+    public static boolean blocksHandUse(Mob mob, InteractionHand hand) {
+        if (mob.level().isClientSide || !BodyManager.isHost(mob)) return false;
+        boolean left = (hand == InteractionHand.MAIN_HAND) == (mob.getMainArm() == HumanoidArm.LEFT);
+        ItemStack stack = mob.getItemInHand(hand);
+        return unusable(mob, left) || needsBothHands(stack) && unusable(mob, !left);
+    }
+
+    public static boolean blocksMelee(Mob mob) {
+        if (mob.level().isClientSide || !BodyManager.isHost(mob)) return false;
+        // Empty-handed strikes can use the remaining healthy arm.
+        if (mob.getMainHandItem().isEmpty()) return unusable(mob, false) && unusable(mob, true);
+        return blocksHandUse(mob, InteractionHand.MAIN_HAND);
+    }
+
     public static boolean blocksPickup(Mob mob, ItemStack stack) {
         if (mob.level().isClientSide || !BodyManager.isHost(mob)) return false;
         boolean mainLeft = mob.getMainArm() == HumanoidArm.LEFT;
@@ -68,7 +82,8 @@ public final class LimbInjuries {
 
     public static boolean blocksTaczRearm(Mob mob) {
         return !mob.level().isClientSide && mob.getMainHandItem().isEmpty() && BodyManager.isHost(mob)
-                && (mob.getPersistentData().getBoolean("RagdollCorpseCreated") || unusable(mob, false) || unusable(mob, true));
+                && (mob.getPersistentData().getBoolean("RagdollCorpseCreated")
+                    || mob.getPersistentData().getBoolean("RagdollDroppedDefaultWeapon") || unusable(mob, false) || unusable(mob, true));
     }
 
     static boolean update(Mob mob, NmBody body) {
@@ -89,6 +104,8 @@ public final class LimbInjuries {
             boolean left = i == 1;
             var hand = left == (mob.getMainArm() == HumanoidArm.LEFT) ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
             ItemStack held = mob.getItemInHand(hand);
+            if (held.isEmpty()) held = dev.ragdoll.forge.compat.HundredYearsWar.stowedEquipment(mob,
+                    hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND);
             if (held.isEmpty() || (!unusable(mob, left) && !(unusable(mob, !left) && needsBothHands(held)))) continue;
             CorpseEquipment.releaseMobHand(mob, body, hand, left);
         }

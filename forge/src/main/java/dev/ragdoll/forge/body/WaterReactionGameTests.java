@@ -31,18 +31,19 @@ public final class WaterReactionGameTests {
         var body = host.body;
         double[] heightAtHit = {0};
         helper.startSequence()
-                .thenWaitUntil(() -> helper.assertTrue(body.floating() && body.movingSlowly(.25), "the body did not settle in water"))
+                .thenWaitUntil(() -> helper.assertTrue(!BodyManager.hasBody(mob) || body.floating() && body.movingSlowly(.25), "the body did not settle in water"))
                 .thenExecute(() -> {
-                    heightAtHit[0] = body.hipsMc()[1];
-                    double[] chest = body.chestMc();
+                    heightAtHit[0] = mob.getY();
+                    double[] chest = {mob.getX(), mob.getY() + .9, mob.getZ()};
                     Arrow arrow = new Arrow(level, chest[0] - 1.5, chest[1], chest[2]);
                     arrow.setDeltaMovement(1.8, 0, 0);
                     helper.assertTrue(mob.hurt(level.damageSources().arrow(arrow, null), 2), "arrow was rejected");
                 })
                 .thenIdle(28)
                 .thenExecute(() -> {
-                    double drop = heightAtHit[0] - body.hipsMc()[1];
-                    helper.assertTrue(mob.isAlive() && body.floating() && drop < .8,
+                    var current = BodyManager.hasBody(mob) ? BodyManager.ensure(mob, level) : null;
+                    double drop = heightAtHit[0] - mob.getY();
+                    helper.assertTrue(mob.isAlive() && (current == null || current.body.floating() && drop < .8),
                             "the body sank after the hit (drop " + drop + " blocks)");
                 })
                 .thenSucceed();

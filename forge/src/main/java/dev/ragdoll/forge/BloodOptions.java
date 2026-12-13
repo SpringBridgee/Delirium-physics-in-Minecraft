@@ -11,11 +11,13 @@ public final class BloodOptions {
     public static final ForgeConfigSpec.EnumValue<Style> STYLE;
     public static final ForgeConfigSpec.IntValue SPLASH_BUDGET;
     public static final ForgeConfigSpec.BooleanValue CONTINUOUS_BLEEDING;
-    public static final ForgeConfigSpec.BooleanValue SKELETON_BLOOD;
+    public static final ForgeConfigSpec.BooleanValue SKELETON_BLOOD, WATER_BLOOD;
 
     static {
         var client = new ForgeConfigSpec.Builder();
         GROUND_BLOOD = client.comment("Display falling blood droplets and ground stains.").define("groundBlood", true);
+        WATER_BLOOD = client.comment("Display spreading red surface patches when blood enters water. Requires groundBlood.")
+                .define("waterBlood", true);
         BLOOD_MIST = client.comment("Display a brief blood mist at impacts.").define("bloodMist", true);
         SUBTLE_BLOOD_MIST = client.comment("Use smaller, sparser blood mist when bloodMist is enabled.")
                 .define("subtleBloodMist", false);

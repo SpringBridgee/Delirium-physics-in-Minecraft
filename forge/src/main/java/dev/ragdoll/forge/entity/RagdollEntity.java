@@ -156,23 +156,21 @@ public class RagdollEntity extends Entity implements PoseSource {
         for (var entry : EQUIPMENT.entrySet()) {
             EquipmentSlot slot = entry.getKey();
             ItemStack stack = host.getItemBySlot(slot);
-            if (slot.getType() == EquipmentSlot.Type.HAND) {
-                boolean stowed = stack.isEmpty();
-                if (stowed) stack = dev.ragdoll.forge.compat.HundredYearsWar.stowedHand(host, slot);
-                if (!stack.isEmpty() && (stowed || dev.ragdoll.forge.compat.HundredYearsWar.intrinsicEquipment(host, stack))) {
-                    transferredLoadout.add(slot);
-                    if (!EnchantmentHelper.hasVanishingCurse(stack)) {
-                        entityData.set(entry.getValue(), dev.ragdoll.forge.compat.HundredYearsWar.copyHandLoot(host, stack));
-                    }
-                    continue;
+            boolean stowed = stack.isEmpty();
+            if (stowed) stack = dev.ragdoll.forge.compat.HundredYearsWar.stowedEquipment(host, slot);
+            if (!stack.isEmpty() && (stowed || dev.ragdoll.forge.compat.HundredYearsWar.intrinsicEquipment(host, stack))) {
+                transferredLoadout.add(slot);
+                if (!EnchantmentHelper.hasVanishingCurse(stack)) {
+                    entityData.set(entry.getValue(), dev.ragdoll.forge.compat.HundredYearsWar.copyEquipmentLoot(host, stack));
                 }
+                continue;
             }
             if (!stack.isEmpty() && !EnchantmentHelper.hasVanishingCurse(stack)) entityData.set(entry.getValue(), stack.copy());
         }
     }
 
     public void commitEquipmentTransfer(LivingEntity host) {
-        for (EquipmentSlot slot : transferredLoadout) dev.ragdoll.forge.compat.HundredYearsWar.clearStowedHand(host, slot);
+        for (EquipmentSlot slot : transferredLoadout) dev.ragdoll.forge.compat.HundredYearsWar.clearStowedEquipment(host, slot);
         transferredLoadout.clear();
     }
 
@@ -181,6 +179,12 @@ public class RagdollEntity extends Entity implements PoseSource {
     /** Keep a slot on the corpse until its drop actually joins the world. */
     public boolean dropRemainingEquipment() {
         if (level().isClientSide || !dead) return true;
+        if (dev.ragdoll.forge.CorpseEquipmentOptions.SERVER.isLoaded()
+                && dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.get()
+                == dev.ragdoll.forge.CorpseEquipmentOptions.ExpiredEquipment.CLEAR) {
+            for (var entry : EQUIPMENT.entrySet()) entityData.set(entry.getValue(), ItemStack.EMPTY);
+            return true;
+        }
         boolean complete = true;
         for (var entry : EQUIPMENT.entrySet()) {
             ItemStack stack = entityData.get(entry.getValue());

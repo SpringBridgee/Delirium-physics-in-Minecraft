@@ -263,7 +263,7 @@ public final class BodyManager {
     }
 
     public static boolean isAnimatedHost(Entity target) {
-        return animatedLocomotion() && target instanceof Mob mob && mob.isAlive() && isHost(mob)
+        return target instanceof Mob mob && (animatedLocomotion() || HostTypes.swimming(mob)) && mob.isAlive() && isHost(mob)
                 && !HostTypes.usesNativePose(mob);
     }
 
@@ -538,7 +538,7 @@ public final class BodyManager {
         Host h = ACTIVE.get(mob);
         if (h != null) return h;
         HostTypes.Profile profile=HostTypes.profile(mob);
-        if (profile == null || locomotion && (!profile.autoWalkingTakeover() || HostTypes.usesNativePose(mob))) return null;
+        if (profile == null || locomotion && (!profile.autoWalkingTakeover() || HostTypes.usesNativePose(mob) || HostTypes.swimming(mob))) return null;
         NmSystem nm = nm();
         if (nm == null) return null;
         double[] feet = {mob.getX(), mob.getY(), mob.getZ()};
@@ -551,7 +551,7 @@ public final class BodyManager {
         body.health = nmHealth(mob);
         CompoundTag saved = mob.getPersistentData().getCompound(SUSPENDED_POSE);
         boolean suspended = !saved.isEmpty();
-        if (!suspended && animatedLocomotion() && !HostTypes.usesNativePose(mob)
+        if (!suspended && (animatedLocomotion() || HostTypes.swimming(mob)) && !HostTypes.usesNativePose(mob)
                 && mob.getPersistentData().getInt(Dismemberment.KEY) == 0) {
             try {
                 Vec3 displacement = mob.position().subtract(mob.xo, mob.yo, mob.zo);
@@ -949,7 +949,7 @@ public final class BodyManager {
         Mob mob = h.mob;
         NmBody b = h.body;
         boolean injured = LimbInjuries.update(mob, b);
-        if (!injured && h.locomotion && b.severedMask() == 0 && HostTypes.usesNativePose(mob)) return null;
+        if (!injured && h.locomotion && b.severedMask() == 0 && (HostTypes.usesNativePose(mob) || HostTypes.swimming(mob))) return null;
         Bleeding.tick(mob,b);
         if(mob.tickCount%20==0) Dismemberment.save(mob,b);
         Vec3 vanillaFeet = mob.position();
@@ -1176,7 +1176,7 @@ public final class BodyManager {
         if (floating) {
             b.resetGetUpWait();
             // A swimmer resumes vanilla navigation once the physical hit reaction has settled.
-            if (!s.injured && HostTypes.usesNativePose(mob) && b.severedMask() == 0 && !h.burning
+            if (!s.injured && (HostTypes.usesNativePose(mob) || HostTypes.swimming(mob)) && b.severedMask() == 0 && !h.burning
                     && b.ticks - h.reactionTick >= 12 && b.movingSlowly(1.25)) return false;
         } else {
             updateRecovery(level, h, hips, s.wading && s.flowing);
@@ -1767,7 +1767,7 @@ public final class BodyManager {
                 h.guided = false;
                 h.attackBalanceUntil = b.ticks + ATTACK_BALANCE_TICKS;
             }
-            boolean left = attacker.getMainArm() == HumanoidArm.LEFT && !attacker.getMainHandItem().isEmpty();
+            boolean left = attacker.getMainArm() == HumanoidArm.LEFT;
             b.attackSwing(HostEnvironment.xyz(point), HostEnvironment.xyz(toward), lunge, left);
             h.attackSwingUntil = b.ticks + ATTACK_SWING_TICKS;
         } catch (RuntimeException e) {

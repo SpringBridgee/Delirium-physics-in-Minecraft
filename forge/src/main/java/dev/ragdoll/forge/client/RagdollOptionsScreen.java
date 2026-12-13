@@ -7,6 +7,7 @@ import dev.ragdoll.forge.BloodOptions.Style;
 import dev.ragdoll.forge.CorpseEquipmentOptions;
 import dev.ragdoll.forge.CorpseEquipmentOptions.PhysicalDrops;
 import dev.ragdoll.forge.CorpseEquipmentOptions.Pickup;
+import dev.ragdoll.forge.CorpseEquipmentOptions.ExpiredEquipment;
 import dev.ragdoll.forge.DismembermentOptions;
 import dev.ragdoll.forge.DismembermentOptions.Trigger;
 import dev.ragdoll.forge.RagdollOptions;
@@ -86,6 +87,7 @@ final class RagdollOptionsScreen extends Screen {
     private Boolean skeletonBlood;
     private PhysicalDrops dropsScope;
     private Pickup pickupMode;
+    private ExpiredEquipment expiredEquipment;
 
     private boolean local;
     private boolean ragdollEditable;
@@ -178,6 +180,8 @@ final class RagdollOptionsScreen extends Screen {
             if (continuousBleeding == null) continuousBleeding = BloodOptions.CONTINUOUS_BLEEDING.get();
             if (skeletonBlood == null) skeletonBlood = BloodOptions.SKELETON_BLOOD.get();
         }
+        if (expiredEquipment == null) expiredEquipment = CorpseEquipmentOptions.SERVER.isLoaded()
+                ? CorpseEquipmentOptions.EXPIRED_EQUIPMENT.get() : ExpiredEquipment.CLEAR;
         if (dropsScope == null) dropsScope = CorpseEquipmentOptions.physicalDrops();
         if (pickupMode == null) {
             pickupMode = CorpseEquipmentOptions.rightClickPickup() ? Pickup.RIGHT_CLICK : Pickup.AUTOMATIC;
@@ -354,6 +358,15 @@ final class RagdollOptionsScreen extends Screen {
                 addContentWidget(collect, y);
                 y += ROW_HEIGHT + 6;
 
+                var expiry = CycleButton.<ExpiredEquipment>builder(value -> label(
+                                value == ExpiredEquipment.CLEAR ? "expiry_clear" : "expiry_drop"))
+                        .withValues(ExpiredEquipment.values()).withInitialValue(expiredEquipment)
+                        .create(left, 0, innerWidth, 20, label("expiry_mode"),
+                                (button, value) -> expiredEquipment = value);
+                configureServerWidget(expiry, dropsEditable, CorpseEquipmentOptions.SERVER.isLoaded(), "expiry_hint");
+                addContentWidget(expiry, y);
+                y += ROW_HEIGHT + 6;
+
                 for (FormattedCharSequence line : font.split(label("drops_merge_note"), innerWidth)) {
                     notes.add(new NoteLine(line, y));
                     y += font.lineHeight + 3;
@@ -432,7 +445,9 @@ final class RagdollOptionsScreen extends Screen {
             boolean pickupChanged = pickupMode != null && CorpseEquipmentOptions.PICKUP.get() != pickupMode;
             if (scopeChanged) CorpseEquipmentOptions.PHYSICAL_DROPS.set(dropsScope);
             if (pickupChanged) CorpseEquipmentOptions.PICKUP.set(pickupMode);
-            if (scopeChanged || pickupChanged) CorpseEquipmentOptions.SERVER.save();
+            boolean expiryChanged = expiredEquipment != null && CorpseEquipmentOptions.EXPIRED_EQUIPMENT.get() != expiredEquipment;
+            if (expiryChanged) CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(expiredEquipment);
+            if (scopeChanged || pickupChanged || expiryChanged) CorpseEquipmentOptions.SERVER.save();
         }
         onClose();
     }

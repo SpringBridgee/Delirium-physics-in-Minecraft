@@ -353,6 +353,44 @@ public final class DroppedItemGameTests {
     }
 
     @GameTest(template = "empty5x5", timeoutTicks = 40, batch = "item_pickup_ray")
+    public static void physicalWeaponCanBePickedUpOnceWithMetadata(GameTestHelper helper) {
+        for (int x = 0; x < 5; x++) for (int z = 0; z < 5; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+        var player = helper.makeMockSurvivalPlayer();
+        var weapon = new ItemStack(Items.IRON_SWORD);
+        weapon.setDamageValue(13);
+        weapon.setHoverName(net.minecraft.network.chat.Component.literal("Physical pickup"));
+        var at = Vec3.atCenterOf(helper.absolutePos(new BlockPos(2, 2, 2)));
+        helper.assertTrue(CorpseEquipment.dropPhysical(player, weapon, at, Vec3.ZERO), "physical drop was rejected");
+        helper.runAfterDelay(4, () -> {
+            var drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(at, at).inflate(4),
+                    item -> ItemStack.matches(item.getItem(), weapon));
+            helper.assertTrue(drops.size() == 1, "physical drop disappeared or duplicated");
+            var drop = drops.get(0);
+            var state = ItemPhysics.state(drop);
+            helper.assertTrue(state != null && state.active(), "physical drop did not initialize");
+            Vec3 target = state.center(1);
+            player.setPos(target.x + 2, target.y - player.getEyeHeight(), target.z);
+            player.lookAt(EntityAnchorArgument.Anchor.EYES, target);
+            drop.setNoPickUpDelay();
+            var previous = CorpseEquipmentOptions.PICKUP.get();
+            try {
+                CorpseEquipmentOptions.PICKUP.set(CorpseEquipmentOptions.Pickup.RIGHT_CLICK);
+                ItemPickup.pickUp(player);
+                ItemPickup.pickUp(player);
+                helper.assertTrue(drop.isRemoved() && player.getInventory().countItem(Items.IRON_SWORD) == 1,
+                        "physical pickup failed or duplicated the weapon");
+                helper.assertTrue(player.getInventory().items.stream().anyMatch(item -> ItemStack.matches(item, weapon)),
+                        "physical pickup lost weapon metadata");
+            } finally {
+                CorpseEquipmentOptions.PICKUP.set(previous);
+                player.discard();
+                drop.discard();
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty5x5", timeoutTicks = 40, batch = "item_pickup_ray")
     public static void manualPickupUsesTheVanillaInventoryTransfer(GameTestHelper helper) {
         var priorMode = CorpseEquipmentOptions.PICKUP.get();
         var player = helper.makeMockSurvivalPlayer();

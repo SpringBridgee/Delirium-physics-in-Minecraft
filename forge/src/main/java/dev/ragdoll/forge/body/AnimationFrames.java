@@ -60,6 +60,9 @@ public final class AnimationFrames {
         double yaw = Mth.rotLerp(delta, gait.previousYaw(), gait.yaw());
         double phase = Mth.lerp(delta, gait.previousPhase(), gait.phase());
         double[] hips={(x-origin[0])/size.body,-(z-origin[2])/size.body,(y-origin[1])/size.body+.75};
+        if (HostTypes.swimming(entity)) {
+            return McRig.swimmingPose(hips, yaw, (entity.tickCount + delta) * .16);
+        }
         double[][] frame=McRig.walkingPose(hips,yaw,phase,Mth.lerp(delta, gait.previousAmount(), gait.amount()));
         double headYaw=entity.yHeadRotO+net.minecraft.util.Mth.wrapDegrees(entity.yHeadRot-entity.yHeadRotO)*delta;
         double pitch=entity.xRotO+(entity.getXRot()-entity.xRotO)*delta;
