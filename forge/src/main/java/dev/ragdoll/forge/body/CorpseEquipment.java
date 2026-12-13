@@ -245,7 +245,7 @@ public final class CorpseEquipment {
         drop.setInitialOrientation(orientation);
         var state = ItemPhysics.state(drop);
         if (state != null && orientation != null) state.initializePose(orientation, spin);
-        drop.lifespan=stack.getEntityLifespan(owner.level());
+        drop.lifespan = Math.min(stack.getEntityLifespan(owner.level()), RagdollEntity.CORPSE_LIFETIME);
         drop.setDeltaMovement(velocity);
         drop.setDefaultPickUpDelay();
         return owner.level().addFreshEntity(drop);

@@ -49,6 +49,8 @@
   "activeragdoll.options.cuts_on": "On",
   "activeragdoll.options.dismemberment_hint": "On also allows sword and axe cuts. Changing this setting only affects new cuts.",
   "activeragdoll.options.dismemberment_sdk": "Install the Delirium SDK with detached body support to enable dismemberment.",
+  "activeragdoll.options.water_blood": "Water blood",
+  "activeragdoll.options.water_blood_hint": "With ground blood enabled, blood spreads across the water, drifts with the current and fades.",
   "activeragdoll.options.ground_blood": "Ground blood",
   "activeragdoll.options.blood_mist": "Blood mist",
   "activeragdoll.options.blood_mist_normal": "Normal",

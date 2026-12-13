@@ -49,6 +49,8 @@
   "activeragdoll.options.cuts_on": "开启",
   "activeragdoll.options.dismemberment_hint": "开启后剑和斧也能造成断肢。切换只影响之后发生的断肢。",
   "activeragdoll.options.dismemberment_sdk": "启用断肢需要支持分离部位物理的 Delirium SDK。",
+  "activeragdoll.options.water_blood": "水面血迹",
+  "activeragdoll.options.water_blood_hint": "开启地面血迹后，落入水中的血滴会随水流扩散并逐渐消散。",
   "activeragdoll.options.ground_blood": "地面血迹",
   "activeragdoll.options.blood_mist": "血雾",
   "activeragdoll.options.blood_mist_normal": "普通",

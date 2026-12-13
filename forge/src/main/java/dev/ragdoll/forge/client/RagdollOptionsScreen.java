@@ -80,6 +80,7 @@ final class RagdollOptionsScreen extends Screen {
     private Style bloodStyle;
     private MistStyle bloodMist;
     private Boolean groundBlood;
+    private Boolean waterBlood;
     private Boolean bodyBlood;
     private Boolean armorBlood;
     private Boolean wounds;
@@ -172,6 +173,7 @@ final class RagdollOptionsScreen extends Screen {
                         : BloodOptions.SUBTLE_BLOOD_MIST.get() ? MistStyle.SUBTLE : MistStyle.NORMAL;
             }
             if (groundBlood == null) groundBlood = BloodOptions.GROUND_BLOOD.get();
+            if (waterBlood == null) waterBlood = BloodOptions.WATER_BLOOD.get();
             if (bodyBlood == null) bodyBlood = BloodOptions.BODY_BLOOD.get();
             if (armorBlood == null) armorBlood = BloodOptions.ARMOR_BLOOD.get();
             if (wounds == null) wounds = BloodOptions.WOUNDS.get();
@@ -304,6 +306,14 @@ final class RagdollOptionsScreen extends Screen {
                 addContentWidget(ground, y);
                 y += ROW_HEIGHT;
 
+                var water = CycleButton.onOffBuilder(!Boolean.FALSE.equals(waterBlood))
+                        .create(left, 0, innerWidth, 20, label("water_blood"),
+                                (button, value) -> waterBlood = value);
+                water.active = bloodClientLoaded;
+                water.setTooltip(Tooltip.create(label("water_blood_hint")));
+                addContentWidget(water, y);
+                y += ROW_HEIGHT;
+
                 var body = CycleButton.onOffBuilder(!Boolean.FALSE.equals(bodyBlood))
                         .create(left, 0, halfWidth, 20, label("body_blood"),
                                 (button, value) -> bodyBlood = value);
@@ -420,6 +430,7 @@ final class RagdollOptionsScreen extends Screen {
         if (bloodClientLoaded && BloodOptions.CLIENT.isLoaded()) {
             if (hurtRedTint != null) BloodOptions.HURT_RED_TINT.set(hurtRedTint);
             if (groundBlood != null) BloodOptions.GROUND_BLOOD.set(groundBlood);
+            if (waterBlood != null) BloodOptions.WATER_BLOOD.set(waterBlood);
             if (bodyBlood != null) BloodOptions.BODY_BLOOD.set(bodyBlood);
             if (armorBlood != null) BloodOptions.ARMOR_BLOOD.set(armorBlood);
             if (wounds != null) BloodOptions.WOUNDS.set(wounds);

@@ -351,9 +351,6 @@ public final class ItemPhysics {
                 return;
             }
             if (item.level() instanceof ServerLevel level) {
-                // Keep vanilla age, saving, expiry events and infinite-lifetime sentinels.
-                // Cap loaded items too, and never extend a shorter item-specific lifetime.
-                item.lifespan = Math.min(item.lifespan, dev.ragdoll.forge.entity.RagdollEntity.CORPSE_LIFETIME);
                 beforeVanilla = item.getDeltaMovement();
                 if (world != null) return;
                 DropWorld nativeWorld = DropWorld.get(level, item.position());

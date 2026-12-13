@@ -1,5 +1,29 @@
 # Changelog / 更新记录
 
+## Forge v0.3.9
+
+**Minecraft 1.20.1 · Forge 47.2+ · Windows x64**
+
+- Swimming mobs use a shared stroke animation and resume navigation after a physical hit reaction. Surface swimming and deep riverbeds now use the same movement rules.
+- Arm injuries affect melee, item use and shields. Soldiers can drop built-in equipment when they lose their grip. Long items get a small initial spin if released upright and motionless.
+- Unclaimed equipment now disappears with the corpse by default. Choose `DROP` in the equipment settings to drop it instead. Newly released ragdoll equipment lasts up to one minute. Ordinary items keep their normal lifetimes even with global physics enabled.
+- Water blood spreads, drifts with the current and fades. The new client toggle requires ground blood.
+
+**Updating from 0.3.8** — Replace the JAR in `mods`. For a new install or an older SDK, put the [matching Windows x64 SDK](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.3.8/delirium_physics.dll) in `config/activeragdoll`. Existing GTA IV exports work with this release.
+
+## Forge v0.3.9 更新
+
+- 游泳时增加划水动作，改善水面和深水河床上的移动。生物在水中受击后可以恢复自主移动。
+- 手臂受伤会影响近战、物品使用和盾牌格挡。士兵失去抓握能力时可掉落自带装备。竖直松手且没有旋转的长物品会获得轻微初始旋转。
+- 尸体消失时默认清除未取走的装备，可在装备设置中选择 `DROP` 恢复到期掉落。新脱手的布娃娃装备最多保留一分钟。开启全局物理后，普通掉落物仍按原有时长保留。
+- 新增水面血迹，随水流扩散并逐渐消散。血液菜单中可单独关闭，显示时需要同时开启地面血迹。
+
+**从 0.3.8 升级**只需替换 `mods` 中的 JAR。首次安装或 SDK 较旧时，请把[配套 Windows x64 SDK](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.3.8/delirium_physics.dll) 放入 `config/activeragdoll`。已有 GTA IV 数据可继续使用。
+
+Thanks to @Jurckz-ctrl for [#43](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/pull/43). 感谢 @Jurckz-ctrl 的贡献。
+
+[Installation / 安装说明](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/blob/v0.3.9/docs/install.md) · [Full comparison / 完整提交对比](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/compare/v0.3.8...v0.3.9)
+
 ## Forge v0.3.8
 
 **Minecraft 1.20.1 · Forge 47.2+ · Windows x64**

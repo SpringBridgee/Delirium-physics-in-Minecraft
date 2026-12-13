@@ -16,26 +16,31 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class ItemCleanupGameTests {
     @GameTest(template = "empty5x5", timeoutTicks = 30)
-    public static void physicalItemsExpireAtCorpseLifetime(GameTestHelper helper) {
+    public static void cleanupOnlyAppliesToReleasedEquipment(GameTestHelper helper) {
+        var level = helper.getLevel();
         var pos = helper.absolutePos(new BlockPos(2, 2, 2));
-        var item = new ItemEntity(helper.getLevel(), pos.getX(), pos.getY(), pos.getZ(), new ItemStack(Items.STONE));
-        var prior = dev.ragdoll.forge.CorpseEquipmentOptions.PHYSICAL_DROPS.get();
+        var item = new ItemEntity(level, pos.getX(), pos.getY(), pos.getZ(), new ItemStack(Items.STONE));
+        var options = dev.ragdoll.forge.CorpseEquipmentOptions.PHYSICAL_DROPS;
+        var prior = options.get();
         try {
-            dev.ragdoll.forge.CorpseEquipmentOptions.PHYSICAL_DROPS.set(dev.ragdoll.forge.CorpseEquipmentOptions.PhysicalDrops.ALL);
-            ((ItemEntityAccessor)item).activeragdoll$setAge(RagdollEntity.CORPSE_LIFETIME - 1);
+            options.set(dev.ragdoll.forge.CorpseEquipmentOptions.PhysicalDrops.ALL);
+            int lifespan = item.lifespan;
+            ((ItemEntityAccessor) item).activeragdoll$setAge(2400);
             item.tick();
-            helper.assertTrue(item.isRemoved(), "physical item survived corpse lifetime");
-            var shorter = new ItemEntity(helper.getLevel(), pos.getX(), pos.getY(), pos.getZ(), new ItemStack(Items.STONE));
-            shorter.lifespan = 100;
-            shorter.tick();
-            helper.assertTrue(shorter.lifespan == 100, "shorter lifetime was extended");
-            var loaded = new ItemEntity(helper.getLevel(), pos.getX(), pos.getY(), pos.getZ(), new ItemStack(Items.STONE));
-            ((ItemEntityAccessor)loaded).activeragdoll$setAge(2400);
-            loaded.tick();
-            helper.assertTrue(loaded.isRemoved(), "existing old item survived cleanup");
+            helper.assertTrue(!item.isRemoved() && item.lifespan == lifespan, "global physics shortened an ordinary drop");
+            var center = net.minecraft.world.phys.Vec3.atCenterOf(pos);
+            helper.assertTrue(CorpseEquipment.dropPhysical(item, new ItemStack(Items.IRON_SWORD),
+                    center, net.minecraft.world.phys.Vec3.ZERO), "equipment spawn failed");
+            var drops = level.getEntitiesOfClass(DroppedWeaponEntity.class, new net.minecraft.world.phys.AABB(pos));
+            helper.assertTrue(drops.size() == 1, "expected one equipment drop");
+            ItemEntity drop = drops.get(0);
+            ((ItemEntityAccessor) drop).activeragdoll$setAge(RagdollEntity.CORPSE_LIFETIME - 1);
+            drop.tick();
+            helper.assertTrue(drop.isRemoved(), "released equipment survived corpse lifetime");
             helper.succeed();
         } finally {
-            dev.ragdoll.forge.CorpseEquipmentOptions.PHYSICAL_DROPS.set(prior);
+            item.discard();
+            options.set(prior);
         }
     }
 }

@@ -3,7 +3,7 @@
 ## Forge singleplayer on Windows
 
 1. Put the Forge release JAR in your Minecraft instance's `mods` folder.
-2. On a fresh setup, create `config/activeragdoll` in the same instance and place the matching Windows x64 `delirium_physics.dll` there. On GitHub it is a separate release asset. The [SDK build guide](../native-patches/README.md) covers building it from source. For Forge v0.3.8, update both the JAR and the SDK. Keep any existing configuration and local GTA IV exports.
+2. On a fresh setup, create `config/activeragdoll` in the same instance and place the matching Windows x64 `delirium_physics.dll` there. Forge 0.3.9 uses the [0.3.8 SDK](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.3.8/delirium_physics.dll). The [SDK build guide](../native-patches/README.md) covers building it from source. If you already installed both 0.3.8 files, replace just the JAR. Keep any existing configuration and local GTA IV exports.
 3. In Steam, use **Manage → Browse local files** for GTA IV. Open the subfolder that directly contains `GTAIV.exe` and copy its address from File Explorer.
 4. Open a singleplayer world. Click `/ragdoll-export` in Minecraft chat, paste the folder path, and press Enter. You can also type the command yourself. Spaces and pasted quotation marks are accepted.
 
