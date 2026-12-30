@@ -1,9 +1,11 @@
 package dev.ragdoll.forge.body;
 
 import dev.ragdoll.forge.RagdollForge;
+import dev.ragdoll.forge.test.RagdollGameTests;
 import dev.ragdoll.forge.CorpseEquipmentOptions;
 import dev.ragdoll.forge.compat.HundredYearsWar;
 import dev.ragdoll.physics.Skeleton;
+import dev.ragdoll.forge.entity.DroppedWeaponEntity;
 import dev.ragdoll.forge.entity.RagdollEntity;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
@@ -46,6 +48,134 @@ public final class CorpseEquipmentGameTests {
     public static void restoreChance(net.minecraft.server.level.ServerLevel level) {
         dev.ragdoll.forge.CorpseEquipmentOptions.RELEASE_CHANCE.set(previousChance);
         dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(previousExpiry);
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "zombie_grip")
+    public static void leftHandedZombieDropsRifleOnceOnSupportHandHit(GameTestHelper h) throws Exception {
+        var mob = h.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+        mob.setLeftHanded(true);
+        var rifle = RagdollGameTests.testGun("ak47");
+        rifle.set(DataComponents.CUSTOM_NAME, Component.literal("Grip test"));
+        mob.setItemInHand(InteractionHand.MAIN_HAND, rifle);
+        var body = BodyManager.ensure(mob, h.getLevel()).body;
+        h.assertTrue(HumanoidGun.holding(mob), "unrecognized TaCZ gun");
+        LimbInjuries.hit(mob, Skeleton.R_LARM, .5f, -7.0 / 16);
+        LimbInjuries.update(mob, body);
+        h.assertTrue(HumanoidGun.holding(mob), "elbow graze disarmed the zombie");
+        for (int i = 0; i < 2; i++) {
+            LimbInjuries.hit(mob, Skeleton.R_LARM, .5f, -11.0 / 16);
+            LimbInjuries.update(mob, body);
+        }
+        var drops = h.getLevel().getEntitiesOfClass(ItemEntity.class, mob.getBoundingBox().inflate(3),
+                drop -> ItemStack.matches(drop.getItem(), rifle));
+        h.assertTrue(mob.getMainHandItem().isEmpty() && drops.size() == 1, "expected one intact rifle");
+        h.succeed();
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "zombie_grip")
+    public static void pistolNeedsOnlyTheTriggerHand(GameTestHelper h) throws Exception {
+        var mob = h.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+        mob.setLeftHanded(false);
+        mob.setItemInHand(InteractionHand.MAIN_HAND, RagdollGameTests.testGun("glock_17"));
+        var body = BodyManager.ensure(mob, h.getLevel()).body;
+        body.aimHumanoidGunAt(new double[]{mob.getX(), mob.getEyeY(), mob.getZ() + 6}, false, true, 0);
+        h.assertTrue(body.showingHumanoidGun(), "missing raised pistol pose");
+        var before = HumanoidGun.raised(mob, body.renderState());
+        LimbInjuries.hit(mob, Skeleton.L_LARM, .5f, -.7);
+        LimbInjuries.update(mob, body);
+        var after = HumanoidGun.raised(mob, body.renderState());
+        h.assertTrue(Math.abs(before.rotation().dot(after.rotation())) > .999999f, "injured offhand steered pistol");
+        h.assertTrue(HumanoidGun.holding(mob), "pistol slipped from an uninjured trigger hand");
+        LimbInjuries.hit(mob, Skeleton.R_LARM, .5f, -.7);
+        LimbInjuries.update(mob, body);
+        h.assertTrue(mob.getMainHandItem().isEmpty(), "wounded hand retained the pistol");
+        h.succeed();
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "zombie_grip")
+    public static void summonedSkeletonKeepsLeftGripAfterEquipmentChange(GameTestHelper h) throws Exception {
+        var level = h.getLevel();
+        Vec3 at = Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(2, 1, 2)));
+        var source = level.getServer().createCommandSourceStack().withLevel(level)
+                .withPosition(at.add(0, 0, -5)).withSuppressedOutput();
+        level.getServer().getCommands().performPrefixedCommand(source, """
+                summon skeleton ~ ~ ~5 {Tags:["gun1"],LeftHanded:1b,PersistenceRequired:1b,HandItems:[{id:"tacz:modern_kinetic_gun",count:1,components:{"minecraft:custom_data":{GunId:"tacz:ak47",GunFireMode:"AUTO",GunCurrentAmmoCount:30,HasBulletInBarrel:1b}}},{}]}
+                """.strip());
+        var mobs = level.getEntitiesOfClass(net.minecraft.world.entity.monster.Skeleton.class,
+                AABB.ofSize(at, 2, 3, 2), mob -> mob.getTags().contains("gun1"));
+        h.assertTrue(mobs.size() == 1, "test summon failed");
+        var mob = mobs.getFirst();
+        h.assertTrue(mob.isLeftHanded(), "join reset the summoned skeleton to right-handed");
+        h.assertTrue(HumanoidGun.holding(mob), "missing summoned rifle");
+        var pistol = RagdollGameTests.testGun("glock_17");
+        h.runAfterDelay(6, () -> {
+            h.assertTrue(mob.isLeftHanded(), "equipment change reset the summoned skeleton to right-handed");
+            h.assertTrue(HumanoidGun.holding(mob), "summoned rifle lost");
+            mob.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        });
+        h.runAfterDelay(8, () -> mob.setItemInHand(InteractionHand.MAIN_HAND, pistol));
+        h.runAfterDelay(10, () -> {
+            h.assertTrue(mob.isLeftHanded() && HumanoidGun.pistol(mob), "re-equipping a gun changed handedness");
+            h.succeed();
+        });
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "zombie_grip")
+    public static void skeletonRiflePreservesItsModelRotationOnRelease(GameTestHelper h) throws Exception {
+        var mob = h.spawnWithNoFreeWill(EntityType.SKELETON, new BlockPos(2, 1, 2));
+        var rifle = RagdollGameTests.testGun("ak47");
+        mob.setItemInHand(InteractionHand.MAIN_HAND, rifle);
+        mob.setLeftHanded(true);
+        var body = BodyManager.ensure(mob, h.getLevel()).body;
+        body.aimHumanoidGunAt(new double[]{mob.getX() + 2, mob.getEyeY() + 1, mob.getZ() + 6}, true, false, -.25);
+        h.assertTrue(HumanoidGun.holding(mob) && body.showingHumanoidGun(), "missing skeleton rifle pose");
+        var before = HumanoidGun.raised(mob, body.renderState());
+        LimbInjuries.hit(mob, Skeleton.R_LARM, .5f, -.7);
+        LimbInjuries.update(mob, body);
+        var drops = h.getLevel().getEntitiesOfClass(DroppedWeaponEntity.class, mob.getBoundingBox().inflate(2),
+                drop -> ItemStack.matches(drop.getItem(), rifle));
+        h.assertTrue(mob.getMainHandItem().isEmpty() && drops.size() == 1, "skeleton did not drop exactly one rifle");
+        var drop = drops.getFirst();
+        var rotation = drop.initialOrientation().rotateX((float) (Math.PI / 2));
+        h.assertTrue(drop.leftHand(), "lost left-hand presentation");
+        h.assertTrue(Math.abs(rotation.dot(before.rotation())) > .999999f,
+                "held and dropped rifle rotations diverged");
+        h.succeed();
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "zombie_grip")
+    public static void pillagerSupportForearmWoundDoesNotTipRifle(GameTestHelper h) throws Exception {
+        var mob = h.spawnWithNoFreeWill(EntityType.PILLAGER, new BlockPos(2, 1, 2));
+        mob.setLeftHanded(false);
+        mob.setItemInHand(InteractionHand.MAIN_HAND, RagdollGameTests.testGun("ak47"));
+        var body = BodyManager.ensure(mob, h.getLevel()).body;
+        body.aimHumanoidGunAt(new double[]{mob.getX(), mob.getEyeY(), mob.getZ() + 6}, false, false, -.25);
+        var before = HumanoidGun.raised(mob, body.renderState());
+        LimbInjuries.hit(mob, Skeleton.L_LARM, 3.5f, -7.0 / 16);
+        h.assertTrue(LimbInjuries.update(mob, body) && HumanoidGun.holding(mob), "expected a wounded rifle carrier");
+        var after = HumanoidGun.raised(mob, body.renderState());
+        h.assertTrue(Math.abs(before.rotation().dot(after.rotation())) > .999999f, "sagging arm tilted the rifle");
+        h.succeed();
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "zombie_grip")
+    public static void pillagerUsesServerGunReadinessWithoutLocalTarget(GameTestHelper h) throws Exception {
+        var mob = h.spawnWithNoFreeWill(EntityType.PILLAGER, new BlockPos(2, 1, 2));
+        mob.setItemInHand(InteractionHand.MAIN_HAND, RagdollGameTests.testGun("ak47"));
+        mob.setAggressive(false);
+        double[] origin = {mob.getX(), mob.getY(), mob.getZ()};
+        var idle = AnimationFrames.gait(mob);
+        mob.setTarget(h.spawnWithNoFreeWill(EntityType.VILLAGER, new BlockPos(3, 1, 3)));
+        var aiming = AnimationFrames.gait(mob);
+        h.assertTrue(!idle.gunReady() && aiming.gunReady(), "target change did not update gait");
+        var expected = AnimationFrames.sample(mob, origin, 1, aiming);
+        mob.setTarget(null);
+        mob.setAggressive(false);
+        var observed = AnimationFrames.sample(mob, origin, 1, aiming);
+        h.assertTrue(java.util.Arrays.deepEquals(expected, observed), "local AI target changed streamed aim");
+        h.assertTrue(!java.util.Arrays.deepEquals(observed, AnimationFrames.sample(mob, origin, 1, idle)),
+                "pillager ignored aim state");
+        h.succeed();
     }
 
     @GameTest(template="empty5x5", timeoutTicks=40)
@@ -118,12 +248,12 @@ public final class CorpseEquipmentGameTests {
         };
         NeoForge.EVENT_BUS.addListener(reject);
         try {
-            CorpseEquipment.releaseMobHand(mob, body, InteractionHand.MAIN_HAND, false);
+            CorpseEquipment.releaseMobHand(mob, body, InteractionHand.MAIN_HAND, false, null);
             helper.assertTrue(ItemStack.matches(mob.getMainHandItem(), weapon), "rejected spawn lost the weapon");
         } finally {
             NeoForge.EVENT_BUS.unregister(reject);
         }
-        CorpseEquipment.releaseMobHand(mob, body, InteractionHand.MAIN_HAND, false);
+        CorpseEquipment.releaseMobHand(mob, body, InteractionHand.MAIN_HAND, false, null);
         var drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, mob.getBoundingBox().inflate(4),
                 item -> ItemStack.matches(item.getItem(), weapon));
         helper.assertTrue(mob.getMainHandItem().isEmpty() && drops.size() == 1,

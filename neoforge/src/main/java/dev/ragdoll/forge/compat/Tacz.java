@@ -64,6 +64,7 @@ public final class Tacz {
     private static Method resultEntity, resultPos, candidateHit;
     private static Method getGunId, getCommonGunIndex, indexType, indexBulletData, bulletAmount;
     private static Method itemGunId;
+    private static Method reloadState, stateType, isReloading;
     public record Weapon(ResourceLocation id, Profile profile) {}
 
     private record Contact(long tick, BodyManager.ProjectileContact hit) {}
@@ -96,6 +97,13 @@ public final class Tacz {
             return;
         }
         getGunId = method(bulletClass, "getGunId");
+        try {
+            reloadState = find("com.tacz.guns.api.entity.IGunOperator").getMethod("getSynReloadState");
+            stateType = reloadState.getReturnType().getMethod("getStateType");
+            isReloading = stateType.getReturnType().getMethod("isReloading");
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // Still show carry, aim and recoil on versions without synced reload state.
+        }
         try {
             itemGunId = method(find("com.tacz.guns.api.item.IGun"), "getGunId", ItemStack.class);
         } catch (ClassNotFoundException | LinkageError ignored) {
@@ -264,6 +272,16 @@ public final class Tacz {
         }
         if (gun == null) return UNKNOWN_WEAPON;
         return WEAPONS.computeIfAbsent(gun, id -> new Weapon(id, lookUp(id)));
+    }
+
+    public static boolean reloading(Entity owner) {
+        if (isReloading == null || !reloadState.getDeclaringClass().isInstance(owner)) return false;
+        try {
+            Object state = reloadState.invoke(owner);
+            return state != null && Boolean.TRUE.equals(isReloading.invoke(stateType.invoke(state)));
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return false;
+        }
     }
 
     public static String itemGunType(ItemStack stack) {

@@ -150,6 +150,36 @@ public final class SwimmingGameTests {
                 .thenSucceed();
     }
 
+    @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "zombie_grip")
+    public static void armedSwimmerKeepsStrokeAndTorso(GameTestHelper h) throws Exception {
+        pool(h);
+        var mob = h.spawnWithNoFreeWill(EntityType.PILLAGER, new BlockPos(2, 3, 2));
+        h.assertTrue(HostTypes.swimming(mob), "expected deep water");
+        double[] origin = {mob.getX(), mob.getY(), mob.getZ()};
+        var rifle = dev.ragdoll.forge.test.RagdollGameTests.testGun("ak47");
+        for (boolean left : new boolean[]{true, false}) {
+            mob.setLeftHanded(left);
+            int arm = left ? McRig.L_ARM : McRig.R_ARM;
+            int hand = left ? McRig.L_HAND : McRig.R_HAND;
+            for (float phase : new float[]{0, 1.57f, 3.14f, 4.71f}) {
+                var gait = new AnimationFrames.Gait(phase, phase, 0, 0, 0);
+                mob.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                var stroke = AnimationFrames.sample(mob, origin, 1, gait);
+                mob.setItemInHand(InteractionHand.MAIN_HAND, rifle);
+                var carry = AnimationFrames.sample(mob, origin, 1, gait);
+                for (int i = 0; i < McRig.BONES; i++) {
+                    if (i < arm || i > hand) h.assertTrue(java.util.Arrays.equals(stroke[i], carry[i]),
+                            "gun changed the free stroke, torso or kick");
+                }
+                h.assertTrue(carry[hand][2] > carry[arm][2] + .09, "wrist dipped below shoulder");
+                var gun = HumanoidGun.held(mob, McRig.renderState(carry, origin, HostTypes.size(mob)), true, false);
+                var direction = new org.joml.Vector3f(0, 0, -1).rotate(gun.rotation());
+                h.assertTrue(direction.y > .2 && direction.z > .95, "muzzle did not stay up and forward");
+            }
+        }
+        h.succeed();
+    }
+
     private static void pool(GameTestHelper helper) {
         for (int x = 0; x < 5; x++) for (int z = 0; z < 5; z++) {
             helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);

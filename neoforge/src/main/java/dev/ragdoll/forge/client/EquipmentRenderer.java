@@ -4,6 +4,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.ragdoll.entity.PoseSource;
+import dev.ragdoll.forge.body.HostTypes;
+import dev.ragdoll.forge.body.HumanoidGun;
+import dev.ragdoll.forge.body.ItemPhysics;
 import dev.ragdoll.forge.entity.RagdollEntity;
 import dev.ragdoll.physics.Skeleton;
 import net.minecraft.client.Minecraft;
@@ -75,18 +78,52 @@ public final class EquipmentRenderer {
         if (stack.isEmpty()) return;
         poseStack.pushPose();
         try {
-            if (living instanceof net.minecraft.world.entity.Mob mob && (mob.getMainArm() == HumanoidArm.LEFT) == left
+            boolean gun = ItemPhysics.isTaczGun(stack);
+            if (gun && living instanceof net.minecraft.world.entity.Mob mob && (mob.getMainArm() == HumanoidArm.LEFT) == left
+                    && mob.isAlive() && (ClientBodies.severed(mob.getId()) & 0x3c) == 0
+                    && HumanoidGun.holding(mob)) {
+                placeTaczGun(pose, mob, left, tickDelta, x, y, z, poseStack);
+            } else if (living instanceof net.minecraft.world.entity.Mob mob && (mob.getMainArm() == HumanoidArm.LEFT) == left
                     && mob.isAlive() && mob.hurtTime == 0 && ClientBodies.severed(mob.getId()) == 0
                     && dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
                 placeRaisedGun(pose, left, tickDelta, x, y, z, poseStack);
             } else placeHeldItem(pose, left, tickDelta, x, y, z, poseStack);
-            ItemDisplayContext mode = left ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+            boolean renderLeft = renderLeft(left, gun);
+            ItemDisplayContext mode = renderLeft ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND
                     : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
-            Minecraft.getInstance().getItemRenderer().renderStatic(living, stack, mode, left, poseStack,
+            Minecraft.getInstance().getItemRenderer().renderStatic(living, stack, mode, renderLeft, poseStack,
                     buffers, entity.level(), light, OverlayTexture.NO_OVERLAY, entity.getId() + (left ? 1 : 0));
         } finally {
             poseStack.popPose();
         }
+    }
+
+    // Keep the physical hand and its transforms. TaCZ skips the left model pass.
+    static boolean renderLeft(boolean left, boolean gun) {
+        return left && !gun;
+    }
+
+    private static void placeTaczGun(PoseSource pose, net.minecraft.world.entity.Mob mob, boolean left,
+                                     float delta, double x, double y, double z, PoseStack matrices) {
+        ClientBodies.Pose tracked = ClientBodies.get(mob.getId());
+        boolean swimming = tracked == null && HostTypes.swimming(mob);
+        boolean raised = tracked == null || tracked.combatAllowed;
+        boolean pistol = HumanoidGun.pistol(mob);
+        var gun = HumanoidGun.held(pose, delta, left, pistol, swimming, raised);
+        if (gun == null) {
+            placeHeldItem(pose, left, delta, x, y, z, matrices);
+            return;
+        }
+        var at = gun.grip();
+        matrices.translate(at.x - x, at.y - y, at.z - z);
+        matrices.mulPose(gun.rotation());
+        float size = (float) pose.size().body;
+        matrices.scale(size, size, size);
+        if (pistol) matrices.translate(0, 0, -.10);
+        else if (swimming || !raised || HostTypes.illagerModel(HostTypes.appearanceType(mob))) {
+            // Keep the stock on the firing side, clear of the protruding illager nose.
+            matrices.translate(0, .025, 0);
+        } else matrices.translate(left ? .07 : -.07, .055, 0);
     }
 
     private static void placeRaisedGun(PoseSource pose, boolean left, float delta, double x, double y, double z,

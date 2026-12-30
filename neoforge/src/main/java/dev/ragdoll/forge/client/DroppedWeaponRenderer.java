@@ -72,7 +72,7 @@ public final class DroppedWeaponRenderer extends EntityRenderer<DroppedWeaponEnt
         var stack = entity.getItem();
         boolean gun = ItemPhysics.isTaczGun(stack);
         // TACZ intentionally suppresses its left-hand render pass.
-        boolean left = !gun && entity instanceof DroppedWeaponEntity drop && drop.leftHand();
+        boolean left = EquipmentRenderer.renderLeft(entity instanceof DroppedWeaponEntity drop && drop.leftHand(), gun);
         float scale = entity instanceof DroppedWeaponEntity drop ? drop.handScale() : 1f;
         var context = left ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
         var model = items.getModel(stack, entity.level(), null, entity.getId());

@@ -31,8 +31,26 @@ public final class AnimationCombat {
     public static void shot(LivingEntity entity) { SHOTS.put(entity,entity.level().getGameTime()); }
     public static void remove(LivingEntity entity) { SHOTS.remove(entity); }
 
-    static void apply(double[][] pose, LivingEntity entity, float delta, double bodyYaw, boolean swimming) {
+    static void apply(double[][] pose, LivingEntity entity, float delta, double bodyYaw, boolean swimming, double phase, boolean gunReady) {
         if (!(entity instanceof Mob mob) || !swimming && BodyManager.unarmedZombie(entity)) return;
+        boolean humanoidGun = HumanoidGun.holding(mob);
+        if (humanoidGun && swimming) {
+            McRig.swimWithGun(pose, mob.getMainArm() == HumanoidArm.LEFT, phase);
+            return;
+        }
+        if (humanoidGun || dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
+            var look = mob.getViewVector(delta);
+            Long shot = SHOTS.get(entity);
+            float age = shot == null ? -1 : mob.level().getGameTime() - shot + delta;
+            double[] direction = {look.x, -look.z, look.y};
+            boolean leftMain = mob.getMainArm() == HumanoidArm.LEFT;
+            boolean pistol = humanoidGun && HumanoidGun.pistol(mob);
+            double[][] raised = humanoidGun
+                    ? McRig.humanoidGunPose(pose, direction, leftMain, pistol, HumanoidGun.elevation(mob, age, pistol, gunReady))
+                    : McRig.raisedGunArms(pose, direction, leftMain);
+            System.arraycopy(raised, McRig.SPINE, pose, McRig.SPINE, McRig.R_HAND - McRig.SPINE + 1);
+            return;
+        }
         if (!swimming && !mob.isAggressive() && mob.getTarget() == null && !ranged(mob.getUseItem())) {
             CombatMotion.Frame activity = ResidentMotion.sample(mob, delta);
             if (activity != null) {
@@ -59,13 +77,7 @@ public final class AnimationCombat {
         else if(!weapon.isEmpty())idle=CombatMotion.Action.CARRY;
         float progress=0,weight=1;
         float swing=entity.getAttackAnim(delta);
-        if (dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
-            var look = mob.getViewVector(delta);
-            double[][] raised = McRig.raisedGunArms(pose, new double[]{look.x, -look.z, look.y},
-                    mob.getMainArm() == HumanoidArm.LEFT);
-            System.arraycopy(raised, McRig.SPINE, pose, McRig.SPINE, McRig.R_HAND - McRig.SPINE + 1);
-            return;
-        } else if (!ranged(weapon) && swing > 0 && (weapon.isEmpty()
+        if (!ranged(weapon) && swing > 0 && (weapon.isEmpty()
                 || weapon.getItem() instanceof AxeItem || weapon.getItem() instanceof SwordItem)) {
             action=weapon.isEmpty()?CombatMotion.Action.UNARMED:
                 weapon.getItem() instanceof AxeItem?CombatMotion.Action.AXE:CombatMotion.Action.SWORD;

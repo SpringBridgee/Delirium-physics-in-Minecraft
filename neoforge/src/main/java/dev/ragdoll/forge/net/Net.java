@@ -39,7 +39,7 @@ public final class Net {
         registrar.playToServer(PickUpItem.TYPE, PickUpItem.CODEC, PickUpItem::handle);
         registrar.playToClient(ItemPose.TYPE, ItemPose.CODEC, ItemPose::handle);
         registrar.playToServer(ItemShapeProfile.TYPE, ItemShapeProfile.CODEC, ItemShapeProfile::handle);
-        registrar.playToClient(AnimationGait.TYPE, AnimationGait.CODEC, AnimationGait::handle);
+        event.registrar("2").playToClient(AnimationGait.TYPE, AnimationGait.CODEC, AnimationGait::handle);
         registrar.playToClient(State.TYPE, State.CODEC, State::handle);
         registrar.playToClient(Shot.TYPE, Shot.CODEC, Shot::handle);
         registrar.playToClient(CorpseCreated.TYPE, CorpseCreated.CODEC, CorpseCreated::handle);
@@ -172,6 +172,7 @@ public final class Net {
             buf.writeFloat(gait.previousYaw());
             buf.writeFloat(gait.yaw());
             buf.writeFloat(gait.previousAmount());
+            buf.writeBoolean(gait.gunReady());
         }
 
         static AnimationGait read(FriendlyByteBuf buf) {
@@ -179,7 +180,7 @@ public final class Net {
             float previousPhase = buf.readFloat(), phase = buf.readFloat(), amount = buf.readFloat();
             float previousYaw = buf.readFloat(), yaw = buf.readFloat();
             float previousAmount = buf.readFloat();
-            return new AnimationGait(id, new AnimationFrames.Gait(previousPhase, phase, amount, previousYaw, yaw, previousAmount));
+            return new AnimationGait(id, new AnimationFrames.Gait(previousPhase, phase, amount, previousYaw, yaw, previousAmount, buf.readBoolean()));
         }
 
         static void handle(AnimationGait msg, IPayloadContext ctx) {

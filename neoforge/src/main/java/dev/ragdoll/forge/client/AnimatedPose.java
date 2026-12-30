@@ -29,15 +29,7 @@ public final class AnimatedPose {
         AnimationFrames.Gait gait = ClientBodies.gait(entity.getId());
         if (gait == null) gait = AnimationFrames.gait(entity);
         double[] state=McRig.renderState(AnimationFrames.sample(entity,origin,delta,gait),origin,size);
-        return source(state,size);
-    }
-
-    static PoseSource source(double[] state,dev.ragdoll.physics.BipedSize size) {
-        return PoseSource.sized((part,delta,p,q)->{
-            int o=part*7;
-            p[0]=state[o];p[1]=state[o+1];p[2]=state[o+2];
-            q.set((float)state[o+3],(float)state[o+4],(float)state[o+5],(float)state[o+6]);
-        },size);
+        return PoseSource.fromState(state,size);
     }
 
     public static PoseSource transition(LivingEntity entity,PoseSource target,boolean physical,float delta) {
@@ -64,6 +56,6 @@ public final class AnimatedPose {
         }
         s.last=values;
         if(blend>=1)s.from=null;
-        return source(values,target.size());
+        return PoseSource.fromState(values,target.size());
     }
 }

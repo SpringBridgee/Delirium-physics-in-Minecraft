@@ -31,7 +31,7 @@ public final class GunHitGameTests {
         var shooter = EntityType.ZOMBIE.create(level);
         var secondShooter = EntityType.ZOMBIE.create(level);
         var rifle = projectile(level);
-        var contact = new BodyManager.ProjectileContact(new Vec3(1, 2, 3), 4);
+        var contact = new BodyManager.ProjectileContact(new Vec3(1, 2, 3), 4, -.5);
         GunHits hits = new GunHits();
         hits.add(target, rifle, shooter, 2, null, AK, false, contact);
         hits.add(target, projectile(level), shooter, 4, null, FIRST_SHOTGUN, false, null);

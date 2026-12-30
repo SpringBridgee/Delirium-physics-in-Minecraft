@@ -226,6 +226,21 @@ public final class McRig {
         return fk(local, hips);
     }
 
+    /** One-handed surface carry. Only replace the gun arm, keeping the other stroke,
+     * body inclination, neck and kick exactly as sampled by swimmingPose. */
+    public static void swimWithGun(double[][] pose, boolean leftMain, double phase) {
+        int arm = leftMain ? L_ARM : R_ARM;
+        double side = leftMain ? 1 : -1;
+        double[] chest = rotation(pose[SPINE2]);
+        double[] outside = M.rot(chest, new double[]{side, 0, 0});
+        double[] forward = M.cross(new double[]{0, 0, 1}, M.mul(outside, -side));
+        double stroke = Math.sin(phase + (leftMain ? Math.PI : 0));
+        double[] grip = M.add(position(pose[arm]), M.mul(forward, .34 + .025 * stroke));
+        grip = M.add(grip, M.mul(outside, .095));
+        grip[2] += .125 + .02 * stroke;
+        aimArm(pose, arm, grip, chest, M.add(M.mul(outside, .45), new double[]{0, 0, -1}));
+    }
+
     /** Targets each hand separately, keeping a bend at the elbows. */
     static double[][] reachingArms(double[][] pose, double[] aim) {
         double[][] target = pose.clone();
@@ -311,6 +326,70 @@ public final class McRig {
         double[] front = M.add(grip, M.add(M.mul(dir, .15), M.mul(across, .05)));
         aimArm(result, main, grip, chest, M.add(M.mul(across, -.7), M.mul(up, -.8)));
         aimArm(result, support, front, chest, M.add(M.mul(across, .35), M.mul(up, -.85)));
+        return result;
+    }
+
+    public static final double PISTOL_GRIP_DROP = .035;
+    public static final double RIFLE_GRIP_DROP = .065;
+    public static final double RIFLE_GRIP_REACH = .235;
+    public static final double RIFLE_GRIP_LIFT = .115;
+
+    /**
+     * Keep the gaze, shoulders and grips in one pelvis-relative frame. The balancer may look
+     * backwards during a step. It still owns the hips, weight shift and both feet.
+     */
+    public static double[][] humanoidGunPose(double[][] pose, double[] aim, boolean leftMain,
+                                           boolean pistol, double elevation) {
+        double[][] result = pose.clone();
+        double[] forward = M.rot(rotation(pose[HIPS]), new double[]{0, -1, 0});
+        double yaw = Math.atan2(forward[0], -forward[1]);
+        double[] local = M.rot(qz(-yaw), M.norm(aim));
+        // As a target passes directly behind, return towards centre instead of jumping
+        // between opposite yaw limits at the atan2 seam.
+        double turn = Math.atan2(local[0], Math.max(.70, -local[1]));
+        double pitch = M.clamp(Math.atan2(local[2], Math.hypot(local[0], local[1])), -.55, .55);
+        double side = leftMain ? 1 : -1;
+        // A rifle brings the support shoulder forward. Limit the turn towards the stock
+        // as a unit so the rear shoulder never overtakes the support shoulder.
+        if (!pistol) turn = side * Math.min(side * turn, .57);
+        double[] gaze = M.qMul(qz(yaw + turn), qx(-pitch));
+        double twist = pistol ? M.clamp(.7 * turn + side * .08, -.68, .68) : turn + side * .60;
+        double[] chest = M.qMul(qz(yaw + twist), qx(.055));
+
+        // Rebuild connected joints from the waist, including the head pivot. Copying the
+        // original head position after turning the shoulders pulls it off the neck.
+        result[SPINE] = frame(position(pose[SPINE]), chest);
+        for (int bone : new int[]{SPINE1, SPINE2, NECK, HEAD_B, L_ARM, R_ARM}) {
+            int parent = PARENT[bone];
+            double[] q = bone == HEAD_B ? gaze : chest;
+            double[] offset = M.rot(q, M.sub(BIND[bone], BIND[parent]));
+            result[bone] = frame(M.add(position(result[parent]), offset), q);
+        }
+        double[] sight = qz(yaw + turn);
+        double[] outside = M.rot(sight, new double[]{side, 0, 0});
+        double[] mid = M.mul(M.add(position(result[L_ARM]), position(result[R_ARM])), .5);
+        double[] down = {0, 0, -.9};
+        int main = leftMain ? L_ARM : R_ARM;
+        int off = leftMain ? R_ARM : L_ARM;
+        if (pistol) {
+            double[] barrel = M.rot(M.qMul(sight, qx(-M.clamp(pitch + elevation, -.98, .72))),
+                    new double[]{0, -1, 0});
+            double[] grip = M.add(M.add(mid, M.mul(outside, .045)), M.mul(barrel, .41));
+            grip[2] -= PISTOL_GRIP_DROP;
+            double[] support = M.sub(M.add(grip, M.mul(barrel, .045)), M.mul(outside, .095));
+            aimArm(result, main, grip, chest, M.add(down, M.mul(outside, .50)));
+            aimArm(result, off, support, chest, M.sub(down, M.mul(outside, .35)));
+        } else {
+            // Pivot the stock near the shoulder. Keep a bent trigger elbow and leave
+            // room for the four-pixel-wide palms on opposite sides of the receiver.
+            double angle = M.clamp(pitch + elevation, -.80, .72);
+            double[] barrel = M.rot(M.qMul(sight, qx(-angle)), new double[]{0, -1, 0});
+            double[] trigger = M.add(M.add(mid, M.mul(outside, .15)), M.mul(barrel, RIFLE_GRIP_REACH));
+            trigger[2] = mid[2] - RIFLE_GRIP_DROP + RIFLE_GRIP_LIFT * barrel[2];
+            double[] foreEnd = M.sub(M.add(trigger, M.mul(barrel, .35)), M.mul(outside, .165));
+            aimArm(result, main, trigger, chest, M.add(down, M.mul(outside, .85)));
+            aimArm(result, off, foreEnd, chest, M.sub(down, M.mul(outside, .25)));
+        }
         return result;
     }
 

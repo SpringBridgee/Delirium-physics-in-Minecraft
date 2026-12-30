@@ -142,7 +142,7 @@ public final class CorpseEquipment {
         }
     }
 
-    static void releaseMobHand(Mob mob, NmBody body, InteractionHand hand, boolean left) {
+    static void releaseMobHand(Mob mob, NmBody body, InteractionHand hand, boolean left, HumanoidGun.Release release) {
         if (releasing(mob)) return;
         EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
         ItemStack visible = mob.getItemInHand(hand);
@@ -163,11 +163,20 @@ public final class CorpseEquipment {
         boolean transferred = false;
         RELEASING.put(mob, null);
         try {
-            double[] pose = body.renderState();
-            Vec3 at = grip(pose, part, left, body.size().part(part));
-            Quaternionf orientation = heldOrientation(pose, part, left, held);
-            transferred = dropPhysical(mob, loot, at, releaseVelocity(HostEnvironment.vector(body.motionMc()).scale(.05)),
-                    left, (float) body.size().part(part), orientation, new Vector3f());
+            Vec3 at;
+            Quaternionf orientation;
+            Vec3 velocity = HostEnvironment.vector(body.motionMc()).scale(.05);
+            if (release != null) {
+                at = release.grip();
+                orientation = release.orientation();
+                velocity = velocity.add(release.impulse());
+            } else {
+                double[] pose = body.renderState();
+                at = grip(pose, part, left, body.size().part(part));
+                orientation = heldOrientation(pose, part, left, held);
+            }
+            transferred = dropPhysical(mob, loot, at, releaseVelocity(velocity), left, (float) body.size().part(part),
+                    orientation, release == null ? new Vector3f() : release.spin());
         } finally {
             RagdollEntity corpse = RELEASING.remove(mob);
             if (!transferred && corpse != null) {

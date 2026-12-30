@@ -24,8 +24,8 @@ class SeveredStatePacketTest {
       }
    }
 
-   @Test void animationGaitPreservesBothFramesAndYaw() {
-      var gait = new AnimationFrames.Gait(12.5f, 13.25f, .75f, 179, -178);
+   @Test void animationGaitPreservesBothFramesYawAndGunReadiness() {
+      var gait = new AnimationFrames.Gait(12.5f, 13.25f, .75f, 179, -178, .25f, true);
       var message = new Net.AnimationGait(123, gait);
       var buffer = new FriendlyByteBuf(Unpooled.buffer());
       try {
