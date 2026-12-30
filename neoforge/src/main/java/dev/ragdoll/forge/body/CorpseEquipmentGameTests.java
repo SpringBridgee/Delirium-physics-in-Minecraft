@@ -1,6 +1,7 @@
 package dev.ragdoll.forge.body;
 
 import dev.ragdoll.forge.RagdollForge;
+import dev.ragdoll.forge.test.RagdollGameTests;
 import dev.ragdoll.forge.CorpseEquipmentOptions;
 import dev.ragdoll.forge.compat.HundredYearsWar;
 import dev.ragdoll.physics.Skeleton;
@@ -46,6 +47,43 @@ public final class CorpseEquipmentGameTests {
     public static void restoreChance(net.minecraft.server.level.ServerLevel level) {
         dev.ragdoll.forge.CorpseEquipmentOptions.RELEASE_CHANCE.set(previousChance);
         dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(previousExpiry);
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "zombie_grip")
+    public static void leftHandedZombieDropsRifleOnceOnSupportHandHit(GameTestHelper h) throws Exception {
+        var mob = h.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+        mob.setLeftHanded(true);
+        var rifle = RagdollGameTests.testGun("ak47");
+        rifle.set(DataComponents.CUSTOM_NAME, Component.literal("Grip test"));
+        mob.setItemInHand(InteractionHand.MAIN_HAND, rifle);
+        var body = BodyManager.ensure(mob, h.getLevel()).body;
+        h.assertTrue(ZombieGun.holding(mob), "unrecognized TaCZ gun");
+        LimbInjuries.hit(mob, Skeleton.R_LARM, .5f, -7.0 / 16);
+        LimbInjuries.update(mob, body);
+        h.assertTrue(ZombieGun.holding(mob), "elbow graze disarmed the zombie");
+        for (int i = 0; i < 2; i++) {
+            LimbInjuries.hit(mob, Skeleton.R_LARM, .5f, -11.0 / 16);
+            LimbInjuries.update(mob, body);
+        }
+        var drops = h.getLevel().getEntitiesOfClass(ItemEntity.class, mob.getBoundingBox().inflate(3),
+                drop -> ItemStack.matches(drop.getItem(), rifle));
+        h.assertTrue(mob.getMainHandItem().isEmpty() && drops.size() == 1, "expected one intact rifle");
+        h.succeed();
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "zombie_grip")
+    public static void pistolNeedsOnlyTheTriggerHand(GameTestHelper h) throws Exception {
+        var mob = h.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+        mob.setLeftHanded(false);
+        mob.setItemInHand(InteractionHand.MAIN_HAND, RagdollGameTests.testGun("glock_17"));
+        var body = BodyManager.ensure(mob, h.getLevel()).body;
+        LimbInjuries.hit(mob, Skeleton.L_LARM, .5f, -.7);
+        LimbInjuries.update(mob, body);
+        h.assertTrue(ZombieGun.holding(mob), "pistol slipped from an uninjured trigger hand");
+        LimbInjuries.hit(mob, Skeleton.R_LARM, .5f, -.7);
+        LimbInjuries.update(mob, body);
+        h.assertTrue(mob.getMainHandItem().isEmpty(), "wounded hand retained the pistol");
+        h.succeed();
     }
 
     @GameTest(template="empty5x5", timeoutTicks=40)

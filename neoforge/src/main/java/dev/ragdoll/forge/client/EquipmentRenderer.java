@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.ragdoll.entity.PoseSource;
+import dev.ragdoll.forge.body.ZombieGun;
 import dev.ragdoll.forge.entity.RagdollEntity;
 import dev.ragdoll.physics.Skeleton;
 import net.minecraft.client.Minecraft;
@@ -77,8 +78,10 @@ public final class EquipmentRenderer {
         try {
             if (living instanceof net.minecraft.world.entity.Mob mob && (mob.getMainArm() == HumanoidArm.LEFT) == left
                     && mob.isAlive() && mob.hurtTime == 0 && ClientBodies.severed(mob.getId()) == 0
-                    && dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
-                placeRaisedGun(pose, left, tickDelta, x, y, z, poseStack);
+                    && (dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)
+                        || ZombieGun.holding(mob) && gunPoseAllowed(mob))) {
+                boolean zombie = ZombieGun.holding(mob);
+                placeRaisedGun(pose, left, tickDelta, x, y, z, poseStack, zombie, zombie && !ZombieGun.pistol(mob));
             } else placeHeldItem(pose, left, tickDelta, x, y, z, poseStack);
             ItemDisplayContext mode = left ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND
                     : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
@@ -89,30 +92,44 @@ public final class EquipmentRenderer {
         }
     }
 
+    private static boolean gunPoseAllowed(net.minecraft.world.entity.Mob mob) {
+        ClientBodies.Pose tracked = ClientBodies.get(mob.getId());
+        return tracked == null || tracked.combatAllowed;
+    }
+
     private static void placeRaisedGun(PoseSource pose, boolean left, float delta, double x, double y, double z,
-                                       PoseStack matrices) {
+                                       PoseStack matrices, boolean zombie, boolean longGun) {
         // Anchor the item at the rear grip. Sideways wrist separation must not steer the barrel.
-        org.joml.Vector3f rear = gripRelativeTo(pose, left, delta, x, y, z);
-        org.joml.Vector3f front = gripRelativeTo(pose, !left, delta, x, y, z);
+        org.joml.Vector3f rear = gripRelativeTo(pose, left, delta, x, y, z, zombie);
+        org.joml.Vector3f front = gripRelativeTo(pose, !left, delta, x, y, z, zombie);
         var direction = front.sub(rear);
         matrices.translate(rear.x, rear.y, rear.z);
         Quaternionf head = new Quaternionf();
         pose.lerpPart(Skeleton.HEAD, delta, new double[3], head);
         var forward = new org.joml.Vector3f(0, 0, -1).rotate(head);
         matrices.mulPose(Axis.YP.rotation((float)Math.atan2(-forward.x, -forward.z)));
-        matrices.mulPose(Axis.XP.rotation((float)Math.atan2(direction.y, Math.hypot(direction.x, direction.z))));
+        double length = Math.hypot(direction.x, direction.z);
+        if (zombie) {
+            // Ignore the lateral separation of the palms, especially for a pistol.
+            double horizontal = Math.max(.001, Math.hypot(forward.x, forward.z));
+            length = Math.max(.02 * pose.size().body, (forward.x * direction.x + forward.z * direction.z) / horizontal);
+        }
+        matrices.mulPose(Axis.XP.rotation((float)Math.atan2(direction.y, length)));
         float size = (float)pose.size().body;
         matrices.scale(size, size, size);
-        matrices.translate(0, 0, -.10);
+        // TaCZ provides a third-person grip pivot. Rest the fore-end above the
+        // supporting palm instead of pushing the trigger out past the rear hand.
+        if (longGun) matrices.translate(left ? .07 : -.07, .055, 0);
+        else matrices.translate(0, 0, -.10);
     }
 
-    private static org.joml.Vector3f gripRelativeTo(PoseSource pose, boolean left, float delta, double x, double y, double z) {
+    private static org.joml.Vector3f gripRelativeTo(PoseSource pose, boolean left, float delta, double x, double y, double z, boolean zombie) {
         int part = left ? Skeleton.L_LARM : Skeleton.R_LARM;
         double[] pos = new double[3];
         Quaternionf rotation = new Quaternionf();
         pose.lerpPart(part, delta, pos, rotation);
         float scale = (float)pose.size().part(part) / 16;
-        return new org.joml.Vector3f(left ? -6 : 6, -12, -2).mul(scale).rotate(rotation)
+        return new org.joml.Vector3f(left ? -6 : 6, zombie ? ZombieGun.WRIST_Y : -12, zombie ? 0 : -2).mul(scale).rotate(rotation)
                 .add((float)(pos[0]-x), (float)(pos[1]-y), (float)(pos[2]-z));
     }
 

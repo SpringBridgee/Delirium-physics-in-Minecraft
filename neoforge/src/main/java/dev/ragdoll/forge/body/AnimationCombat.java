@@ -59,10 +59,17 @@ public final class AnimationCombat {
         else if(!weapon.isEmpty())idle=CombatMotion.Action.CARRY;
         float progress=0,weight=1;
         float swing=entity.getAttackAnim(delta);
-        if (dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
+        boolean zombieGun = ZombieGun.holding(mob);
+        if (zombieGun || dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
             var look = mob.getViewVector(delta);
-            double[][] raised = McRig.raisedGunArms(pose, new double[]{look.x, -look.z, look.y},
-                    mob.getMainArm() == HumanoidArm.LEFT);
+            Long shot = SHOTS.get(entity);
+            float age = shot == null ? -1 : mob.level().getGameTime() - shot + delta;
+            double[] direction = {look.x, -look.z, look.y};
+            boolean leftMain = mob.getMainArm() == HumanoidArm.LEFT;
+            boolean pistol = zombieGun && ZombieGun.pistol(mob);
+            double[][] raised = zombieGun
+                    ? McRig.zombieGunPose(pose, direction, leftMain, pistol, ZombieGun.elevation(mob, age, pistol))
+                    : McRig.raisedGunArms(pose, direction, leftMain);
             System.arraycopy(raised, McRig.SPINE, pose, McRig.SPINE, McRig.R_HAND - McRig.SPINE + 1);
             return;
         } else if (!ranged(weapon) && swing > 0 && (weapon.isEmpty()

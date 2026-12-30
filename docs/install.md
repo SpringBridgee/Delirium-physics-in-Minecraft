@@ -10,6 +10,8 @@
 2. Close Minecraft or stop the server. Put [**active-ragdoll-neoforge-1.21.1-0.4.1.jar**](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.1.jar) in this instance’s `mods/` folder. Leave the JAR intact and keep only one Active Ragdoll JAR in that folder.
 3. Start NeoForge and enter a world. Hit a humanoid mob or use `/ragdoll` to spawn a dummy with commands enabled. TaCZ and Hundred Years War are optional.
 
+Zombies with a TaCZ gun in their main hand carry it low, raise it to aim, and recoil when a bullet spawns. A separate mod such as Mobs TaCZ supplies the shooting AI. With `limbInjuries` enabled, a damaging hit to the hand or wrist can disarm a living zombie. A pistol requires the trigger hand. Other guns require both hands. Severe arm injuries still use the normal equipment rules.
+
 For multiplayer, use the same JAR and a supported platform on the server and every client. Tests cover singleplayer and a separate client connected to a local GameTest server over TCP. Multiplayer across separate machines is unverified.
 
 The JAR contains the physics engine. It verifies and caches its DLL offline at `config/activeragdoll/natives/<SHA-256>/delirium_physics.dll`. It restores a missing or damaged copy at startup. No extra installation or configuration is needed.
@@ -33,6 +35,8 @@ In singleplayer, `/ragdoll-export` followed by the full path to your own support
 1. 新建独立的 NeoForge 1.21.1 实例，实测版本为 21.1.262。跨版本迁移存档未经验证，升级前请先备份。使用 1.20.1 的玩家请看 [Forge 安装说明](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/blob/main/docs/install.md#中文安装说明)。
 2. 完全退出游戏或关闭服务端，把 [**active-ragdoll-neoforge-1.21.1-0.4.1.jar**](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.1.jar) 放进该实例的 `mods/` 文件夹，无需解压。同一实例只保留一份 Active Ragdoll。
 3. 启动游戏进入世界，攻击人形生物观察反应。有命令权限时可输入 `/ragdoll` 生成假人。TaCZ 和《百年战争》均为可选联动。
+
+主手装备 TaCZ 枪械的僵尸会低姿持枪，瞄准时举枪，开火时有后坐动作。射击 AI 由 Mobs TaCZ 等模组提供。启用 `limbInjuries` 后，击伤手或手腕即可让活着的僵尸松手掉枪。手枪需要击中握枪手，其他枪械击中任一只手都能触发。手臂重伤仍按原有规则处理。
 
 联机时，服务端和所有客户端都要满足平台要求并安装相同的 JAR。已验证单人世界和客户端通过本机 TCP 连接 GameTest 测试服，尚未验证跨机器联机。
 

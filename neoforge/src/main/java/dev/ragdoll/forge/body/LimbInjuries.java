@@ -2,6 +2,7 @@ package dev.ragdoll.forge.body;
 
 import dev.ragdoll.forge.AnimationOptions;
 import dev.ragdoll.forge.compat.HundredYearsWar;
+import dev.ragdoll.forge.compat.Tacz;
 import dev.ragdoll.nm.NmBody;
 import dev.ragdoll.physics.Skeleton;
 import net.minecraft.core.registries.Registries;
@@ -12,6 +13,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
@@ -27,12 +29,23 @@ public final class LimbInjuries {
             ResourceLocation.fromNamespaceAndPath("activeragdoll", "two_handed"));
 
     static void hit(Entity owner, int part, float damage) {
+        hit(owner, part, damage, Double.NaN);
+    }
+
+    static void hit(Entity owner, int part, float damage, double localY) {
         if (!(owner instanceof Mob mob) || !mob.isAlive() || !AnimationOptions.LIMB_INJURIES.get()
                 || part < Skeleton.R_UARM || part > Skeleton.L_SHIN || !(damage > 0)) return;
         String key = KEYS[(part - Skeleton.R_UARM) / 2];
         long now = mob.level().getGameTime();
         long previous = Math.max(now, mob.getPersistentData().getLong(key));
         long added = Math.round(RECOVERY * damage / Math.max(1, mob.getMaxHealth() * .35));
+        // The distal three model pixels of the forearm cover the wrist and hand.
+        // Fail the grip for the actual wound duration, without inflating damage or severity.
+        if (ZombieGun.handHit(part, localY) && ZombieGun.holding(mob)) {
+            int bit = part == Skeleton.R_LARM ? 1 : 2;
+            mob.getPersistentData().putInt(FAILED, mob.getPersistentData().getInt(FAILED) | bit);
+            added = Math.max(added, 1);
+        }
         mob.getPersistentData().putLong(key, Math.min(now + RECOVERY, previous + added));
     }
 
@@ -55,11 +68,17 @@ public final class LimbInjuries {
         return stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem || stack.is(TWO_HANDED);
     }
 
+    private static boolean needsBothHands(Mob mob, ItemStack stack) {
+        // All standard TaCZ guns share one item id in the two_handed tag, including pistols.
+        if (mob instanceof Zombie && ItemPhysics.isTaczGun(stack)) return !"pistol".equals(Tacz.itemGunType(stack));
+        return needsBothHands(stack);
+    }
+
     public static boolean blocksHandUse(Mob mob, InteractionHand hand) {
         if (mob.level().isClientSide || !BodyManager.isHost(mob)) return false;
         boolean left = (hand == InteractionHand.MAIN_HAND) == (mob.getMainArm() == HumanoidArm.LEFT);
         ItemStack stack = mob.getItemInHand(hand);
-        return unusable(mob, left) || needsBothHands(stack) && unusable(mob, !left);
+        return unusable(mob, left) || unusable(mob, !left) && needsBothHands(mob, stack);
     }
 
     public static boolean blocksMelee(Mob mob) {
@@ -77,7 +96,7 @@ public final class LimbInjuries {
         if (!mainFailed && !offFailed) return false;
         EquipmentSlot slot = mob.getEquipmentSlotForItem(stack);
         if (slot.getType() != EquipmentSlot.Type.HAND) return false;
-        return mainFailed || needsBothHands(stack)
+        return mainFailed || needsBothHands(mob, stack)
                 || slot == EquipmentSlot.OFFHAND || !mob.getMainHandItem().isEmpty();
     }
 
@@ -108,7 +127,7 @@ public final class LimbInjuries {
             ItemStack held = mob.getItemInHand(hand);
             if (held.isEmpty()) held = HundredYearsWar.stowedEquipment(mob,
                     hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND);
-            if (held.isEmpty() || (!unusable(mob, left) && !(unusable(mob, !left) && needsBothHands(held)))) continue;
+            if (held.isEmpty() || (!unusable(mob, left) && !(unusable(mob, !left) && needsBothHands(mob, held)))) continue;
             CorpseEquipment.releaseMobHand(mob, body, hand, left);
             if (!mob.isAlive()) return active;
         }

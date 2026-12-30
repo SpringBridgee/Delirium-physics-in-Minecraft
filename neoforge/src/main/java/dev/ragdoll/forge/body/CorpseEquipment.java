@@ -166,8 +166,14 @@ public final class CorpseEquipment {
             double[] pose = body.renderState();
             Vec3 at = grip(pose, part, left, body.size().part(part));
             Quaternionf orientation = heldOrientation(pose, part, left, held);
-            transferred = dropPhysical(mob, loot, at, releaseVelocity(HostEnvironment.vector(body.motionMc()).scale(.05)),
-                    left, (float) body.size().part(part), orientation, new Vector3f());
+            Vec3 velocity = HostEnvironment.vector(body.motionMc()).scale(.05);
+            var release = slot == EquipmentSlot.MAINHAND && ItemPhysics.isTaczGun(held) ? BodyManager.gunRelease(mob) : null;
+            if (release != null) {
+                at = release.grip();
+                velocity = velocity.add(release.impulse());
+            }
+            transferred = dropPhysical(mob, loot, at, releaseVelocity(velocity), left, (float) body.size().part(part),
+                    orientation, release == null ? new Vector3f() : release.spin());
         } finally {
             RagdollEntity corpse = RELEASING.remove(mob);
             if (!transferred && corpse != null) {
