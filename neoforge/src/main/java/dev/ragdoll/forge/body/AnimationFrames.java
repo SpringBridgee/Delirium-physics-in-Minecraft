@@ -9,9 +9,9 @@ import net.minecraft.world.entity.LivingEntity;
 public final class AnimationFrames {
     private AnimationFrames() {}
 
-    public record Gait(float previousPhase, float phase, float amount, float previousYaw, float yaw, float previousAmount) {
+    public record Gait(float previousPhase, float phase, float amount, float previousYaw, float yaw, float previousAmount, boolean gunReady) {
         public Gait(float previousPhase, float phase, float amount, float previousYaw, float yaw) {
-            this(previousPhase, phase, amount, previousYaw, yaw, amount);
+            this(previousPhase, phase, amount, previousYaw, yaw, amount, false);
         }
     }
 
@@ -43,8 +43,12 @@ public final class AnimationFrames {
         double distance = Math.hypot(entity.getX() - entity.xo, entity.getZ() - entity.zo);
         float amount = distance > 1 || !entity.onGround() ? 0 : (float) Math.min(1, distance / (.22 * scale));
         Stride stride = stride(entity, amount, distance > 1 || !entity.onGround());
+        // Vanilla only syncs aggression, not Mob.getTarget(). Include the decision
+        // in gait equality so stationary aim changes also reach remote observers.
+        boolean gunReady = entity instanceof net.minecraft.world.entity.Mob mob
+                && HumanoidGun.holding(mob) && HumanoidGun.ready(mob);
         return new Gait(phase(entity.walkDistO, scale), phase(entity.walkDist, scale), stride.end,
-                entity.yBodyRotO, entity.yBodyRot, stride.start);
+                entity.yBodyRotO, entity.yBodyRot, stride.start, gunReady);
     }
 
     // Vanilla walkDist already includes a 0.6 distance factor. A cycle is TWO
@@ -83,7 +87,7 @@ public final class AnimationFrames {
         int head=McRig.HEAD_B;
         double[] q=dev.ragdoll.pose.M.qMul(turn,dev.ragdoll.pose.M.qMul(java.util.Arrays.copyOfRange(frame[head],3,7),nod));
         System.arraycopy(q,0,frame[head],3,4);
-        AnimationCombat.apply(frame, entity, delta, yaw, swimming);
+        AnimationCombat.apply(frame, entity, delta, yaw, swimming, phase, gait.gunReady());
         return frame;
     }
 }

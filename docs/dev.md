@@ -72,7 +72,7 @@ The shared core under `src/main/java/dev/ragdoll/` comprises `nm/`, `physics/`, 
 | `net/Net` | NeoForge payload registration, stream codecs and distribution |
 | `client/` | Body and item rendering, wounds and configuration screens |
 | `compat/` | Optional TaCZ and Hundred Years War adapters |
-| `mixin/` | Hooks listed in `activeragdoll.mixins.json` and the optional `activeragdoll.{tacz,hyw}.mixins.json` configs gated by `requiredMods` |
+| `mixin/` | Hooks listed in `activeragdoll.mixins.json` and the optional `activeragdoll.{tacz,mobstacz,hyw}.mixins.json` configs gated by `requiredMods` |
 
 TaCZ rounds are grouped per body and tick by `GunHits`. Shotgun pellets produce one impulse. `BodyManager.catchBullets` also checks segments outside the upright vanilla hitbox so a prone body can still be hit. The soldier integration retains the existing model and loadout adapters and allows full-height steps during physical path following.
 

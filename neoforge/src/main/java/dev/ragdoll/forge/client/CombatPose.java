@@ -35,7 +35,7 @@ public final class CombatPose implements PoseSource {
         }
 
         // Both the streamed pose and AnimationFrames already contain the solved gun arms.
-        if (dev.ragdoll.forge.body.ZombieGun.holding(mob)
+        if (dev.ragdoll.forge.body.HumanoidGun.holding(mob)
                 || tracked != null && dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) return physics;
 
         int shotTicks=tracked==null?-1:tracked.shotAge;

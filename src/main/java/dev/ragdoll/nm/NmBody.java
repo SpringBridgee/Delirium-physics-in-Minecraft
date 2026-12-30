@@ -46,7 +46,7 @@ public final class NmBody {
     private int idleArmTicks;
     /** Where the arms aim (MC world), or null; and whether the aiming hold is on. */
     private double[] aimMc, faceMc;
-    private boolean gunPose, gunLeftMain, zombieGun, pistolGrip;
+    private boolean gunPose, gunLeftMain, humanoidGun, pistolGrip;
     private double gunElevation;
     private boolean aimHeld, reaching;
     private int reachStrikeUntil;
@@ -579,7 +579,7 @@ public final class NmBody {
             nm.check(L.nm_agent_follow(agent, "ua", 1), "aim the arms");
             double[] aim = dirToNm(M.sub(aimMc, chestMc()));
             double[][] pose = reaching ? McRig.reachingArms(bones, aim)
-                    : zombieGun ? McRig.zombieGunPose(bones, aim, gunLeftMain, pistolGrip, gunElevation)
+                    : humanoidGun ? McRig.humanoidGunPose(bones, aim, gunLeftMain, pistolGrip, gunElevation)
                     : gunPose ? McRig.raisedGunArms(bones, aim, gunLeftMain) : McRig.aimingArms(bones, aim);
             nm.check(L.nm_rig_incoming(rig, agent, nativeRigFrames(injuredPose(pose))), "set the aiming arm pose");
             aimHeld = true;
@@ -651,15 +651,15 @@ public final class NmBody {
         gunLeftMain = leftMain;
     }
 
-    public void aimZombieGunAt(double[] targetMc, boolean leftMain, boolean pistol, double elevation) {
+    public void aimHumanoidGunAt(double[] targetMc, boolean leftMain, boolean pistol, double elevation) {
         aimGunAt(targetMc, leftMain);
-        zombieGun = true;
+        humanoidGun = true;
         pistolGrip = pistol;
         gunElevation = elevation;
     }
 
     public void aimAt(double[] targetMc) {
-        gunPose = zombieGun = false;
+        gunPose = humanoidGun = false;
         reaching = false;
         aimMc = targetMc == null ? null : targetMc.clone();
     }
@@ -1021,16 +1021,16 @@ public final class NmBody {
     private double[] hipsOffset = {0, 0, 0};
 
     /** Mirrors the physical render branch, including brief steps without vanilla ground contact. */
-    public boolean showingZombieGun() {
-        return zombieGun && !ledgeCaught && aimingNow() && !bodyContact && (severedMask() & 0x3c) == 0;
+    public boolean showingHumanoidGun() {
+        return humanoidGun && !ledgeCaught && aimingNow() && !bodyContact && (severedMask() & 0x3c) == 0;
     }
 
     public double[] renderState() {
         if (!ledgeCaught) {
             double[][] visible = bones;
-            if (showingZombieGun()) {
+            if (showingHumanoidGun()) {
                 double[] direction = dirToNm(M.sub(aimMc, headMc()));
-                visible = McRig.zombieGunPose(bones, direction, gunLeftMain, pistolGrip, gunElevation);
+                visible = McRig.humanoidGunPose(bones, direction, gunLeftMain, pistolGrip, gunElevation);
             } else if (aimingNow() && !reaching && !bodyContact) {
                 double[] direction = dirToNm(M.sub(aimMc, headMc()));
                 visible = gunPose && (severedMask() & 0x3c) == 0

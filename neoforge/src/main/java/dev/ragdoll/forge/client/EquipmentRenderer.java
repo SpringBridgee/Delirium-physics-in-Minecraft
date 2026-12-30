@@ -4,7 +4,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.ragdoll.entity.PoseSource;
-import dev.ragdoll.forge.body.ZombieGun;
+import dev.ragdoll.forge.body.HostTypes;
+import dev.ragdoll.forge.body.HumanoidGun;
+import dev.ragdoll.forge.body.ItemPhysics;
 import dev.ragdoll.forge.entity.RagdollEntity;
 import dev.ragdoll.physics.Skeleton;
 import net.minecraft.client.Minecraft;
@@ -76,60 +78,78 @@ public final class EquipmentRenderer {
         if (stack.isEmpty()) return;
         poseStack.pushPose();
         try {
-            if (living instanceof net.minecraft.world.entity.Mob mob && (mob.getMainArm() == HumanoidArm.LEFT) == left
+            boolean gun = ItemPhysics.isTaczGun(stack);
+            if (gun && living instanceof net.minecraft.world.entity.Mob mob && (mob.getMainArm() == HumanoidArm.LEFT) == left
+                    && mob.isAlive() && (ClientBodies.severed(mob.getId()) & 0x3c) == 0
+                    && HumanoidGun.holding(mob)) {
+                placeTaczGun(pose, mob, left, tickDelta, x, y, z, poseStack);
+            } else if (living instanceof net.minecraft.world.entity.Mob mob && (mob.getMainArm() == HumanoidArm.LEFT) == left
                     && mob.isAlive() && mob.hurtTime == 0 && ClientBodies.severed(mob.getId()) == 0
-                    && (dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)
-                        || ZombieGun.holding(mob) && gunPoseAllowed(mob))) {
-                boolean zombie = ZombieGun.holding(mob);
-                placeRaisedGun(pose, left, tickDelta, x, y, z, poseStack, zombie, zombie && !ZombieGun.pistol(mob));
+                    && dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
+                placeRaisedGun(pose, left, tickDelta, x, y, z, poseStack);
             } else placeHeldItem(pose, left, tickDelta, x, y, z, poseStack);
-            ItemDisplayContext mode = left ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+            boolean renderLeft = renderLeft(left, gun);
+            ItemDisplayContext mode = renderLeft ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND
                     : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
-            Minecraft.getInstance().getItemRenderer().renderStatic(living, stack, mode, left, poseStack,
+            Minecraft.getInstance().getItemRenderer().renderStatic(living, stack, mode, renderLeft, poseStack,
                     buffers, entity.level(), light, OverlayTexture.NO_OVERLAY, entity.getId() + (left ? 1 : 0));
         } finally {
             poseStack.popPose();
         }
     }
 
-    private static boolean gunPoseAllowed(net.minecraft.world.entity.Mob mob) {
+    // Keep the physical hand and its transforms. TaCZ skips the left model pass.
+    static boolean renderLeft(boolean left, boolean gun) {
+        return left && !gun;
+    }
+
+    private static void placeTaczGun(PoseSource pose, net.minecraft.world.entity.Mob mob, boolean left,
+                                     float delta, double x, double y, double z, PoseStack matrices) {
         ClientBodies.Pose tracked = ClientBodies.get(mob.getId());
-        return tracked == null || tracked.combatAllowed;
+        boolean swimming = tracked == null && HostTypes.swimming(mob);
+        boolean raised = tracked == null || tracked.combatAllowed;
+        boolean pistol = HumanoidGun.pistol(mob);
+        var gun = HumanoidGun.held(pose, delta, left, pistol, swimming, raised);
+        if (gun == null) {
+            placeHeldItem(pose, left, delta, x, y, z, matrices);
+            return;
+        }
+        var at = gun.grip();
+        matrices.translate(at.x - x, at.y - y, at.z - z);
+        matrices.mulPose(gun.rotation());
+        float size = (float) pose.size().body;
+        matrices.scale(size, size, size);
+        if (pistol) matrices.translate(0, 0, -.10);
+        else if (swimming || !raised || HostTypes.illagerModel(HostTypes.appearanceType(mob))) {
+            // Keep the stock on the firing side, clear of the protruding illager nose.
+            matrices.translate(0, .025, 0);
+        } else matrices.translate(left ? .07 : -.07, .055, 0);
     }
 
     private static void placeRaisedGun(PoseSource pose, boolean left, float delta, double x, double y, double z,
-                                       PoseStack matrices, boolean zombie, boolean longGun) {
+                                       PoseStack matrices) {
         // Anchor the item at the rear grip. Sideways wrist separation must not steer the barrel.
-        org.joml.Vector3f rear = gripRelativeTo(pose, left, delta, x, y, z, zombie);
-        org.joml.Vector3f front = gripRelativeTo(pose, !left, delta, x, y, z, zombie);
+        org.joml.Vector3f rear = gripRelativeTo(pose, left, delta, x, y, z);
+        org.joml.Vector3f front = gripRelativeTo(pose, !left, delta, x, y, z);
         var direction = front.sub(rear);
         matrices.translate(rear.x, rear.y, rear.z);
         Quaternionf head = new Quaternionf();
         pose.lerpPart(Skeleton.HEAD, delta, new double[3], head);
         var forward = new org.joml.Vector3f(0, 0, -1).rotate(head);
         matrices.mulPose(Axis.YP.rotation((float)Math.atan2(-forward.x, -forward.z)));
-        double length = Math.hypot(direction.x, direction.z);
-        if (zombie) {
-            // Ignore the lateral separation of the palms, especially for a pistol.
-            double horizontal = Math.max(.001, Math.hypot(forward.x, forward.z));
-            length = Math.max(.02 * pose.size().body, (forward.x * direction.x + forward.z * direction.z) / horizontal);
-        }
-        matrices.mulPose(Axis.XP.rotation((float)Math.atan2(direction.y, length)));
+        matrices.mulPose(Axis.XP.rotation((float)Math.atan2(direction.y, Math.hypot(direction.x, direction.z))));
         float size = (float)pose.size().body;
         matrices.scale(size, size, size);
-        // TaCZ provides a third-person grip pivot. Rest the fore-end above the
-        // supporting palm instead of pushing the trigger out past the rear hand.
-        if (longGun) matrices.translate(left ? .07 : -.07, .055, 0);
-        else matrices.translate(0, 0, -.10);
+        matrices.translate(0, 0, -.10);
     }
 
-    private static org.joml.Vector3f gripRelativeTo(PoseSource pose, boolean left, float delta, double x, double y, double z, boolean zombie) {
+    private static org.joml.Vector3f gripRelativeTo(PoseSource pose, boolean left, float delta, double x, double y, double z) {
         int part = left ? Skeleton.L_LARM : Skeleton.R_LARM;
         double[] pos = new double[3];
         Quaternionf rotation = new Quaternionf();
         pose.lerpPart(part, delta, pos, rotation);
         float scale = (float)pose.size().part(part) / 16;
-        return new org.joml.Vector3f(left ? -6 : 6, zombie ? ZombieGun.WRIST_Y : -12, zombie ? 0 : -2).mul(scale).rotate(rotation)
+        return new org.joml.Vector3f(left ? -6 : 6, -12, -2).mul(scale).rotate(rotation)
                 .add((float)(pos[0]-x), (float)(pos[1]-y), (float)(pos[2]-z));
     }
 

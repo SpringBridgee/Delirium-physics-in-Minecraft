@@ -893,7 +893,7 @@ public final class RagdollGameTests {
             var chest = M.rot(java.util.Arrays.copyOfRange(pose, body + 3, body + 7), new double[]{0, 0, -1});
             helper.assertTrue(M.dot(gaze, chest) > .5, "head turned through the shoulders");
             if (zombie.getZ() > start + 4) {
-                helper.assertTrue(zombie.getTarget() == target && dev.ragdoll.forge.body.ZombieGun.holding(zombie),
+                helper.assertTrue(zombie.getTarget() == target && dev.ragdoll.forge.body.HumanoidGun.holding(zombie),
                         "lost rifle or target while walking");
                 helper.assertTrue(BodyManager.usesPhysicalWalking(zombie) && chest[2] > .55, "walked backwards");
                 helper.succeed();
@@ -915,6 +915,7 @@ public final class RagdollGameTests {
         zombie.setItemInHand(InteractionHand.MAIN_HAND, testGun("ak47"));
         zombie.setTarget(shooter);
         zombie.setOnGround(true);
+        var held = new org.joml.Quaternionf();
         helper.runAfterDelay(15, () -> {
             helper.assertTrue(BodyManager.hasBody(zombie), "no gun pose: " + zombie.getMainHandItem()
                     + " ground=" + zombie.onGround() + " alive=" + zombie.isAlive() + " age=" + zombie.tickCount
@@ -932,6 +933,8 @@ public final class RagdollGameTests {
             // The support hand may screen the trigger hand. Both are gripping this rifle.
             helper.assertTrue(contact != null && (contact.part() == part || contact.part() == Skeleton.L_LARM)
                     && contact.localY() <= -9.0 / 16, "no clear line to the raised grip: " + contact);
+            helper.assertTrue(contact.gunPose() != null, "missing pre-impact gun transform");
+            held.set(contact.gunPose().rotation());
             try {
                 fireTacz(helper, shooter, "ak47", from, point);
             } catch (ReflectiveOperationException e) {
@@ -941,6 +944,12 @@ public final class RagdollGameTests {
         helper.runAfterDelay(23, () -> {
             helper.assertTrue(zombie.isAlive() && zombie.getHealth() < 200, "expected a nonlethal bullet wound");
             helper.assertTrue(zombie.getMainHandItem().isEmpty(), "rifle remained in the wounded hand");
+            var drops = helper.getLevel().getEntitiesOfClass(dev.ragdoll.forge.entity.DroppedWeaponEntity.class,
+                    zombie.getBoundingBox().inflate(5), drop -> dev.ragdoll.forge.body.ItemPhysics.isTaczGun(drop.getItem()));
+            helper.assertTrue(drops.size() == 1, "expected one dropped gun");
+            var dropped = drops.getFirst().initialOrientation().rotateX((float) (Math.PI / 2));
+            // The bullet travels after the test's raycast. Allow slight motion until contact.
+            helper.assertTrue(Math.abs(dropped.dot(held)) > .999f, "bullet impact snapped the rifle out of alignment");
             helper.succeed();
         });
     }

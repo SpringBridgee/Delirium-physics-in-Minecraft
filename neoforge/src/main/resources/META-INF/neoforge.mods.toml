@@ -22,6 +22,10 @@ config = "activeragdoll.tacz.mixins.json"
 requiredMods = ["tacz"]
 
 [[mixins]]
+config = "activeragdoll.mobstacz.mixins.json"
+requiredMods = ["tacz", "mobstacz"]
+
+[[mixins]]
 config = "activeragdoll.hyw.mixins.json"
 requiredMods = ["hundred_years_war"]
 

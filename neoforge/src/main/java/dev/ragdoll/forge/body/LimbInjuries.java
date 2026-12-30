@@ -9,11 +9,11 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
@@ -41,7 +41,7 @@ public final class LimbInjuries {
         long added = Math.round(RECOVERY * damage / Math.max(1, mob.getMaxHealth() * .35));
         // The distal three model pixels of the forearm cover the wrist and hand.
         // Fail the grip for the actual wound duration, without inflating damage or severity.
-        if (ZombieGun.handHit(part, localY) && ZombieGun.holding(mob)) {
+        if (HumanoidGun.handHit(part, localY) && HumanoidGun.holding(mob)) {
             int bit = part == Skeleton.R_LARM ? 1 : 2;
             mob.getPersistentData().putInt(FAILED, mob.getPersistentData().getInt(FAILED) | bit);
             added = Math.max(added, 1);
@@ -70,7 +70,7 @@ public final class LimbInjuries {
 
     private static boolean needsBothHands(Mob mob, ItemStack stack) {
         // All standard TaCZ guns share one item id in the two_handed tag, including pistols.
-        if (mob instanceof Zombie && ItemPhysics.isTaczGun(stack)) return !"pistol".equals(Tacz.itemGunType(stack));
+        if (ItemPhysics.isTaczGun(stack) && HostTypes.eligible(mob)) return !"pistol".equals(Tacz.itemGunType(stack));
         return needsBothHands(stack);
     }
 
@@ -110,6 +110,16 @@ public final class LimbInjuries {
         if (CorpseEquipment.releasing(mob)) return active(mob);
         long now = mob.level().getGameTime();
         boolean enabled = AnimationOptions.LIMB_INJURIES.get();
+        // Capture before updating either arm. The injured support arm can be
+        // processed first, especially when the shooter is left-handed.
+        HumanoidGun.Release release = null;
+        if (HumanoidGun.holding(mob) && blocksHandUse(mob, InteractionHand.MAIN_HAND)) {
+            release = BodyManager.gunRelease(mob);
+            if (release == null) {
+                var held = HumanoidGun.held(mob, body.renderState(), false, body.showingHumanoidGun());
+                if (held != null) release = HumanoidGun.release(mob, held, Vec3.ZERO, 0);
+            }
+        }
         boolean active = false;
         for (int i = 0; i < KEYS.length; i++) {
             long remaining = mob.getPersistentData().getLong(KEYS[i]) - now;
@@ -128,7 +138,7 @@ public final class LimbInjuries {
             if (held.isEmpty()) held = HundredYearsWar.stowedEquipment(mob,
                     hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND);
             if (held.isEmpty() || (!unusable(mob, left) && !(unusable(mob, !left) && needsBothHands(mob, held)))) continue;
-            CorpseEquipment.releaseMobHand(mob, body, hand, left);
+            CorpseEquipment.releaseMobHand(mob, body, hand, left, hand == InteractionHand.MAIN_HAND ? release : null);
             if (!mob.isAlive()) return active;
         }
         boolean left = mob.getMainArm() == HumanoidArm.LEFT;

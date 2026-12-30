@@ -113,7 +113,7 @@ public final class BodyManager {
         int lastVanillaFall = -IMPACT_COOLDOWN;
         NmBody.StaticImpact pendingTerrainImpact;
         long lastRangedShot = -1;
-        ZombieGun.Release gunRelease;
+        HumanoidGun.Release gunRelease;
         boolean locomotion, walking, guided, airborneGuidance, burning, bracing, triedGrab;
         boolean stepObstacleBlocked;
         float stepPace = 1;
@@ -277,7 +277,11 @@ public final class BodyManager {
     }
 
     /** Keep the model-space height from the original contact, before the hit changes the pose. */
-    public record ProjectileContact(Vec3 position, int part, double localY) {}
+    public record ProjectileContact(Vec3 position, int part, double localY, HumanoidGun.Pose gunPose) {
+        public ProjectileContact(Vec3 position, int part, double localY) {
+            this(position, part, localY, null);
+        }
+    }
 
     public static ProjectileContact projectileContact(Entity target, Vec3 from, Vec3 to) {
         NmBody body = projectileBody(target);
@@ -286,7 +290,16 @@ public final class BodyManager {
         double[] pose = body == null ? animatedRenderState((Mob) target) : body.renderState();
         Wounds.Entry entry = Wounds.entry(pose, HostEnvironment.xyz(from), HostEnvironment.xyz(segment),
                 segment.length(), body == null ? HostTypes.size(target) : body.size(), slimProjectileBody(target));
-        return entry == null ? null : new ProjectileContact(HostEnvironment.vector(entry.world()), entry.part(), entry.local()[1]);
+        if (entry == null) return null;
+        // Sample the same pose as the raycast, before damage can switch an animated
+        // mob to physics or pull a wounded arm out of its grip.
+        HumanoidGun.Pose gunPose = null;
+        if (target instanceof Mob mob && HumanoidGun.handHit(entry.part(), entry.local()[1])
+                && HumanoidGun.holding(mob)) {
+            gunPose = HumanoidGun.held(mob, pose, body == null && HostTypes.swimming(mob),
+                    body == null || body.showingHumanoidGun());
+        }
+        return new ProjectileContact(HostEnvironment.vector(entry.world()), entry.part(), entry.local()[1], gunPose);
     }
 
     private static boolean slimProjectileBody(Entity target) {
@@ -315,7 +328,7 @@ public final class BodyManager {
                     || !(event.getEntity() instanceof Projectile projectile)
                     || !(projectile.getOwner() instanceof Mob mob)
                     || !(projectile instanceof AbstractArrow || projectile instanceof net.minecraft.world.entity.projectile.FireworkRocketEntity
-                        || Tacz.isBullet(projectile) && ZombieGun.holding(mob))) return;
+                        || Tacz.isBullet(projectile) && HumanoidGun.holding(mob))) return;
             Host host = ACTIVE.get(mob);
             if (host != null && host.combatPoseAllowed()) host.lastRangedShot = level.getGameTime();
             if (animatedLocomotion() && isHost(mob)) {
@@ -390,7 +403,7 @@ public final class BodyManager {
             if (entity instanceof Mob mob && isHost(mob) && mob.isAlive()) {
                 try {
                     Host h = animatedLocomotion() ? ACTIVE.get(mob) : ensure(mob, player.serverLevel(), true);
-                    if (h != null) BodyIO.sendState(mob, h.body.renderState(), player, ZombieGun.holding(mob) ? h.body.showingZombieGun() : h.combatPoseAllowed(), h.rangedShotAge());
+                    if (h != null) BodyIO.sendState(mob, h.body.renderState(), player, HumanoidGun.holding(mob) ? h.body.showingHumanoidGun() : h.combatPoseAllowed(), h.rangedShotAge());
                     else if (isAnimatedHost(mob)) Net.toPlayer(player, new Net.AnimationGait(mob.getId(), AnimationFrames.gait(mob)));
                 } catch (RuntimeException e) {
                     RagdollForge.LOG.error("Could not start physical rendering for {}", mob, e);
@@ -763,7 +776,7 @@ public final class BodyManager {
                     if (h != null && threat != null) h.vehicle = threat.entity();
                 } else if (mob.tickCount >= WALK_RETRY.getOrDefault(mob, 0)
                         && (animated ? mob.onGround() && wantsPhysicalReach(mob)
-                        : HostEnvironment.walking(mob) || mob.onGround() && (ZombieGun.holding(mob) || rangedTarget(mob) != null))) {
+                        : HostEnvironment.walking(mob) || mob.onGround() && (HumanoidGun.holding(mob) || rangedTarget(mob) != null))) {
                     ensure(mob, level, true);
                 }
                 if (!ACTIVE.containsKey(mob)) {
@@ -1064,18 +1077,19 @@ public final class BodyManager {
         if (landing) b.guideNavigationLanding(HostEnvironment.xyz(vanillaFeet), mob.yBodyRot, assistJump);
         boolean canAim = h.locomotion && h.air == Air.NONE && h.attackSwingUntil == 0 && h.handSupport == null
                 && !h.burning && !h.bracing && !lowStep && !landing;
-        Vec3 aim = canAim ? rangedTarget(mob) : null;
-        boolean zombieGun = canAim && ZombieGun.holding(mob) && (b.severedMask() & 0x3c) == 0;
+        boolean carryingGun = canAim && HumanoidGun.holding(mob);
+        boolean humanoidGun = carryingGun && !HostTypes.swimming(mob) && (b.severedMask() & 0x3c) == 0;
+        Vec3 aim = canAim && (!carryingGun || humanoidGun) ? rangedTarget(mob) : null;
         // Navigation owns the lower body while pursuing. Rotating the entire rig towards
         // the target after every stride also rotates its planted feet and linear velocity.
-        boolean navigating = zombieGun && !mob.getNavigation().isDone();
-        boolean gunAim = !navigating && aim != null && (zombieGun || dev.ragdoll.forge.compat.HundredYearsWar.holdingGun(mob));
-        if (zombieGun) {
+        boolean navigating = humanoidGun && !mob.getNavigation().isDone();
+        boolean gunAim = !navigating && aim != null && (humanoidGun || dev.ragdoll.forge.compat.HundredYearsWar.holdingGun(mob));
+        if (humanoidGun) {
             // Carrying a gun without a target must not override navigation or turn the body.
             Vec3 sight = aim != null ? aim : mob.getEyePosition().add(mob.getViewVector(1).scale(12));
-            boolean pistol = ZombieGun.pistol(mob);
-            b.aimZombieGunAt(HostEnvironment.xyz(sight), mob.getMainArm() == HumanoidArm.LEFT,
-                    pistol, ZombieGun.elevation(mob, h.rangedShotAge(), pistol));
+            boolean pistol = HumanoidGun.pistol(mob);
+            b.aimHumanoidGunAt(HostEnvironment.xyz(sight), mob.getMainArm() == HumanoidArm.LEFT,
+                    pistol, HumanoidGun.elevation(mob, h.rangedShotAge(), pistol, HumanoidGun.ready(mob)));
         } else if (gunAim) b.aimGunAt(HostEnvironment.xyz(aim), mob.getMainArm() == HumanoidArm.LEFT);
         else b.aimAt(aim == null ? null : HostEnvironment.xyz(aim));
         if (aim == null && h.attackSwingUntil == 0 && h.combatPoseAllowed() && !yieldMovement && !bodyContact && !lowStep
@@ -1088,7 +1102,7 @@ public final class BodyManager {
         // While the rig supports the host, vanilla onGround can be false even on flat terrain.
         if (aim != null && !bodyContact && vehicle == null) face = aim;
         b.faceToward(navigating || face == null ? null : HostEnvironment.xyz(face));
-        boolean idle = !zombieGun && aim == null && face == null && h.locomotion && !h.walking && !lowStep && !landing && !followBalance && h.attackSwingUntil == 0
+        boolean idle = !humanoidGun && aim == null && face == null && h.locomotion && !h.walking && !lowStep && !landing && !followBalance && h.attackSwingUntil == 0
                 && h.handSupport == null && !h.burning && !h.bracing && h.air == Air.NONE && mob.onGround()
                 && movement.lengthSqr() < 1e-6 && vehicle == null;
         if (idle && !bodyContact && players.isEmpty() && b.idleArmsReady() && b.settledStanding()) {
@@ -1225,7 +1239,7 @@ public final class BodyManager {
             }
         }
         h.lastFeet = mob.position();
-        boolean combatPose = ZombieGun.holding(mob) ? b.showingZombieGun()
+        boolean combatPose = HumanoidGun.holding(mob) ? b.showingHumanoidGun()
                 : h.combatPoseAllowed() && !s.yieldMovement && !s.bodyContact;
         BodyIO.sendState(mob, b.renderState(), combatPose, h.rangedShotAge());
         return true;
@@ -1352,7 +1366,7 @@ public final class BodyManager {
             return dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)
                     ? mob.getEyePosition().add(mob.getViewVector(1).scale(12)) : null;
         }
-        if (!gun && !ZombieGun.holding(mob) && !(mob.isAggressive() && mob.isHolding(stack -> stack.getItem() instanceof BowItem || stack.getItem() instanceof net.minecraft.world.item.CrossbowItem))) return null;
+        if (!gun && !HumanoidGun.holding(mob) && !(mob.isAggressive() && mob.isHolding(stack -> stack.getItem() instanceof BowItem || stack.getItem() instanceof net.minecraft.world.item.CrossbowItem))) return null;
         if (target == null || !target.isAlive()) return null;
         return target.position().add(0, target.getBbHeight() * 0.7, 0);
     }
@@ -1456,7 +1470,7 @@ public final class BodyManager {
             h.guidedHipHeight = b.standingHipHeight();
         }
         if (!h.airborneGuidance && !b.navigationLanding() && b.ticks >= h.walkResumeAt
-                && (balanceStep || ZombieGun.holding(h.mob) || rangedTarget(h.mob) == null)
+                && (balanceStep || HumanoidGun.holding(h.mob) || rangedTarget(h.mob) == null)
                 && (balanceStep || HostEnvironment.walking(h.mob) || b.navigationTurning() && HostEnvironment.walkablePath(h.mob))) {
             var path = h.mob.getNavigation().getPath();
             Vec3 direction = path.getNextEntityPos(h.mob)
@@ -1484,7 +1498,7 @@ public final class BodyManager {
         Vec3 flat = movement.multiply(1, 0, 1);
         if (!h.airborneGuidance && !b.navigationLanding() && b.ticks >= h.walkResumeAt
                 && flat.lengthSqr() > STRAFE_MIN_STEP * STRAFE_MIN_STEP && rangedTarget(h.mob) != null
-                && (!ZombieGun.holding(h.mob) || h.mob.getNavigation().isDone())) {
+                && (!HumanoidGun.holding(h.mob) || h.mob.getNavigation().isDone())) {
             // An archer strafing round its target (no path): the balancer steps after its centre of mass while the
             // body keeps facing the target. Pulling the whole body to vanilla's position instead slides its feet
             // and tips it over its pelvis when the strafe turns about.
@@ -2191,7 +2205,7 @@ public final class BodyManager {
         }
     }
 
-    static ZombieGun.Release gunRelease(Mob mob) {
+    static HumanoidGun.Release gunRelease(Mob mob) {
         Host host = ACTIVE.get(mob);
         return host != null && host.gunRelease != null && host.gunRelease.tick() == mob.level().getGameTime()
                 ? host.gunRelease : null;
@@ -2208,10 +2222,10 @@ public final class BodyManager {
             if (pellet.contact() != null) {
                 var hit = pellet.contact();
                 from = hit.position().subtract(direction.scale(0.04));
-                if (living && target instanceof Mob mob && ZombieGun.handHit(hit.part(), hit.localY())
-                        && ZombieGun.holding(mob) && gunRelease(mob) == null && pellet.damage() > 0) {
+                if (living && target instanceof Mob mob && hit.gunPose() != null
+                        && HumanoidGun.holding(mob) && gunRelease(mob) == null && pellet.damage() > 0) {
                     Host host = ACTIVE.get(mob);
-                    if (host != null) host.gunRelease = ZombieGun.release(mob, state, body.size().part(hit.part()),
+                    if (host != null) host.gunRelease = HumanoidGun.release(mob, hit.gunPose(),
                             direction, pellet.damage());
                 }
             } else {

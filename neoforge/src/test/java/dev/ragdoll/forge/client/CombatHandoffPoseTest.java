@@ -1,5 +1,6 @@
 package dev.ragdoll.forge.client;
 
+import dev.ragdoll.entity.PoseSource;
 import dev.ragdoll.forge.body.AnimationCombat;
 import dev.ragdoll.forge.body.CombatMotion;
 import dev.ragdoll.nm.McRig;
@@ -9,6 +10,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CombatHandoffPoseTest {
+    @Test void taczAlwaysUsesTheRightModelPassEvenAtTheLeftWrist() {
+        assertFalse(EquipmentRenderer.renderLeft(true, true));
+        assertFalse(EquipmentRenderer.renderLeft(false, true));
+        assertTrue(EquipmentRenderer.renderLeft(true, false));
+        assertFalse(EquipmentRenderer.renderLeft(false, false));
+    }
+
     @Test void handedOffArmsMatchRenderedWeaponPose() {
         for(var size:new BipedSize[]{BipedSize.ADULT,BipedSize.BABY})
         for(boolean left:new boolean[]{false,true})
@@ -18,9 +26,9 @@ class CombatHandoffPoseTest {
             double[] origin={10000,70,-9000};
             var rig=McRig.walkingPose(new double[]{0,0,.75},yaw,progress*2*Math.PI,.8);
             var clip=CombatMotion.sample(action,progress,.2f,-.3f);
-            var expected=CombatPose.attach(AnimatedPose.source(McRig.renderState(rig,origin,size),size),clip,left,1);
+            var expected=CombatPose.attach(PoseSource.fromState(McRig.renderState(rig,origin,size),size),clip,left,1);
             AnimationCombat.applyArms(rig,clip,left);
-            var actual=AnimatedPose.source(McRig.renderState(rig,origin,size),size);
+            var actual=PoseSource.fromState(McRig.renderState(rig,origin,size),size);
             for(int part=2;part<=5;part++) {
                 double[] ep=new double[3],ap=new double[3];
                 var eq=new Quaternionf();var aq=new Quaternionf();

@@ -10,6 +10,15 @@ public interface PoseSource {
 
     default BipedSize size() { return BipedSize.ADULT; }
 
+    /** The same packed part transforms are used for drawing and projectile contacts. */
+    static PoseSource fromState(double[] state, BipedSize size) {
+        return sized((part, delta, p, q) -> {
+            int o = part * 7;
+            System.arraycopy(state, o, p, 0, 3);
+            q.set((float) state[o+3], (float) state[o+4], (float) state[o+5], (float) state[o+6]);
+        }, size);
+    }
+
     static PoseSource sized(PoseSource pose, BipedSize size) {
         if (pose.size() == size) return pose;
         return new PoseSource() {
