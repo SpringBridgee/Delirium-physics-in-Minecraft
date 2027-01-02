@@ -191,26 +191,22 @@ public final class CorpseEquipment {
         }
     }
 
-    static Quaternionf heldOrientation(double[] pose, int part, Quaternionf itemRot, Quaternionf canonical) {
+    static Quaternionf handRotation(double[] pose, int part) {
         int o = part * 7;
-        Quaternionf qPart = new Quaternionf((float) pose[o + 3], (float) pose[o + 4], (float) pose[o + 5], (float) pose[o + 6]);
         // Matches EquipmentRenderer.placePart + placeHeldItem rotation chain.
-        Quaternionf hand = new Quaternionf(qPart)
+        return new Quaternionf((float) pose[o + 3], (float) pose[o + 4], (float) pose[o + 5], (float) pose[o + 6])
                 .rotateZ((float) Math.PI)
                 .rotateX((float) (-Math.PI / 2))
                 .rotateY((float) Math.PI);
-        return hand.mul(itemRot).mul(new Quaternionf(canonical).conjugate()).normalize();
+    }
+
+    static Quaternionf heldOrientation(double[] pose, int part, Quaternionf itemRot, Quaternionf canonical) {
+        return handRotation(pose, part).mul(itemRot).mul(new Quaternionf(canonical).conjugate()).normalize();
     }
 
     static Quaternionf heldOrientation(double[] pose, int part, boolean left, ItemStack stack) {
-        int o = part * 7;
-        Quaternionf qPart = new Quaternionf((float) pose[o + 3], (float) pose[o + 4], (float) pose[o + 5], (float) pose[o + 6]);
-        Quaternionf hand = new Quaternionf(qPart)
-                .rotateZ((float) Math.PI)
-                .rotateX((float) (-Math.PI / 2))
-                .rotateY((float) Math.PI);
         if (ItemPhysics.isTaczGun(stack)) {
-            return hand.rotateX((float) (-Math.PI / 2)).normalize();
+            return handRotation(pose, part).rotateX((float) (-Math.PI / 2)).normalize();
         }
         int sign = left ? -1 : 1;
         Quaternionf itemRot = new Quaternionf();

@@ -1,7 +1,9 @@
 package dev.ragdoll.nm;
 
 import dev.ragdoll.pose.M;
+import dev.ragdoll.physics.BipedSize;
 
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,10 +13,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * GTA IV's own get-up animations (get_up.wad / get_up_back.wad "get_up_fast", exported from the
- * player's game by tools/getup-export), retargeted onto the Minecraft rig: each of our bones takes
- * its GTA bone's world rotation relative to the clip's last (standing) frame, which is our bind pose;
- * the pelvis path is scaled to our hip height. Facing is turned to the rig's -Y.
+ * Bundled CMU motion capture or optional local clips. Both use world rotations on the
+ * Minecraft rig with the standing frame facing -Y. See tools/convert-getup.py.
  */
 public final class GetUpClips {
     public static final int FRONT = 0, BACK = 1;
@@ -26,8 +26,50 @@ public final class GetUpClips {
             "Char_L_Thigh", "Char_L_Calf", "Char_L_Foot", "Char_R_Thigh", "Char_R_Calf", "Char_R_Foot"};
 
     /** Per clip: duration and frames [frame][bone] = {px,py,pz,qx,qy,qz,qw} (rig bone world frames, clip space). */
-    public final double[] duration = new double[2];
-    public final double[][][][] frames = new double[2][][][];
+    public final double[] duration;
+    public final double[][][][] frames;
+    private final int[] takes;
+
+    private GetUpClips(int count) {
+        duration = new double[count];
+        frames = new double[count][][][];
+        takes = new int[count];
+    }
+
+    public boolean captured() { return takes[0] != 0; }
+    public String description() { return captured() ? "CMU 140 (six takes)" : "local clips"; }
+    String name(int clip) {
+        return captured() ? "CMU 140_0" + takes[clip] : clip == FRONT ? "gta get_up" : "gta get_up_back";
+    }
+
+    /** Fixed-width, big-endian file. Missing data in a source-only run falls back to McRig. */
+    static GetUpClips bundled() {
+        var stream = GetUpClips.class.getResourceAsStream("/data/activeragdoll/motion/getup.cmu");
+        if (stream == null) return null;
+        try (var in = new DataInputStream(new java.io.BufferedInputStream(stream))) {
+            if (in.readInt() != 0x434d5531 || in.readUnsignedByte() != 6) return null;
+            int samples = in.readUnsignedByte();
+            if (samples < 2) return null;
+            var clips = new GetUpClips(6);
+            for (int i = 0; i < clips.frames.length; i++) {
+                clips.takes[i] = in.readUnsignedByte();
+                clips.duration[i] = NmBody.GETUP_TIME;
+                var frames = clips.frames[i] = new double[samples][][];
+                for (int j = 0; j < samples; j++) {
+                    var hips = new double[]{in.readShort() / 1e4, in.readShort() / 1e4, in.readShort() / 1e4};
+                    var rot = new double[McRig.BONES][];
+                    for (int b = 0; b < rot.length; b++) {
+                        rot[b] = M.qNorm(new double[]{in.readShort(), in.readShort(), in.readShort(), in.readShort()});
+                    }
+                    frames[j] = fkWorld(rot, hips);
+                    McRig.groundPose(frames[j], 0, BipedSize.ADULT);
+                }
+            }
+            return in.read() == -1 ? clips : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
 
     public static GetUpClips load(Path file) {
         if (!Files.exists(file)) return null;
@@ -39,6 +81,7 @@ public final class GetUpClips {
     }
 
     private GetUpClips(List<String> lines) {
+        this(2);
         int n = Integer.parseInt(lines.get(0).split(" ")[1]);
         Map<String, Integer> index = new HashMap<>();
         for (int i = 0; i < n; i++) index.put(lines.get(1 + i).split(" ")[0], i);
@@ -124,23 +167,28 @@ public final class GetUpClips {
         return Math.atan2(a[1], a[0]);
     }
 
-    /**
-     * delirium-room's Clips::start: for each clip, turn its first frame so the chest lies the same
-     * way as the body (yaw of the spine), put its pelvis on the body's, and take the clip whose
-     * chest then matches best (face down -> get_up, on the back -> get_up_back). Its standing end
-     * frame lands with the feet on `groundZ`.
-     */
+    private static double mismatch(double[] turn, double[] first, double[] actual) {
+        double[] d = M.qMul(M.qMul(turn, q(first)), M.qConj(q(actual)));
+        return 1 - Math.min(1, Math.abs(d[3]));
+    }
+
+    /** Match torso roll after removing yaw. Hip and limb angles distinguish the two
+     * prone or supine takes when the same shoulder is supporting the body. */
     public Rise start(double[][] lay, double groundZ) {
         Rise best = null;
         double bestAngle = 1e9;
-        for (int c = 0; c < 2; c++) {
+        for (int c = 0; c < frames.length; c++) {
             double[][] first = frames[c][0];
             double yaw = spineYaw(lay[McRig.SPINE2]) - spineYaw(first[McRig.SPINE2]);
             double[] turn = {0, 0, Math.sin(yaw / 2), Math.cos(yaw / 2)};
             double[] fp = M.rot(turn, p(first[McRig.HIPS]));
             double[] move = {lay[McRig.HIPS][0] - fp[0], lay[McRig.HIPS][1] - fp[1], groundZ};
-            double[] d = M.qMul(M.qMul(turn, q(first[McRig.SPINE2])), M.qConj(q(lay[McRig.SPINE2])));
-            double angle = 2 * Math.acos(Math.min(1, Math.abs(d[3])));
+            double angle = mismatch(turn, first[McRig.SPINE2], lay[McRig.SPINE2]);
+            if (captured()) {
+                angle += .45 * mismatch(turn, first[McRig.HIPS], lay[McRig.HIPS]);
+                for (int b : new int[]{McRig.L_ARM, McRig.R_ARM, McRig.L_UPLEG, McRig.R_UPLEG})
+                    angle += .055 * mismatch(turn, first[b], lay[b]);
+            }
             if (angle < bestAngle) { bestAngle = angle; best = new Rise(c, yaw, turn, move); }
         }
         return best;
@@ -148,6 +196,20 @@ public final class GetUpClips {
 
     /** The placed clip at time t. */
     public double[][] at(Rise r, double t) { return place(sample(r.clip, t), r.turn, r.move); }
+
+    /** Spread the correction to the approved standing spot over the weight transfer.
+     * Turning the whole pose keeps the arms and legs attached even for a 180 degree turn. */
+    double[][] anchored(Rise r, double t, double[] end, double yaw) {
+        double k = t / duration[r.clip];
+        double angle = Math.atan2(Math.sin(yaw - r.yaw), Math.cos(yaw - r.yaw));
+        var pose = sample(r.clip, t);
+        double[] root = p(pose[McRig.HIPS]);
+        double[] hips = M.add(r.move, M.rot(r.turn, root));
+        double weight = M.smoothstep(.06, .75, k);
+        for (int a = 0; a < 2; a++) hips[a] += (end[a] - r.move[a]) * weight;
+        var turn = McRig.qz(r.yaw + angle * M.smoothstep(.34, 1, k));
+        return place(pose, turn, M.sub(hips, M.rot(turn, root)));
+    }
 
     /** The same frames turned about Z by `turn` and moved by `move` (NM space). */
     public static double[][] place(double[][] f, double[] turn, double[] move) {

@@ -16,6 +16,9 @@ public final class BodyContacts {
     // Only a whole-body collision at this closing speed briefly takes priority over navigation.
     private static final double BODY_IMPACT_SPEED = 2.0;
     private static final int MAX_CONTACTS_PER_PAIR = 6;
+    private static final Comparator<Snapshot> BY_LEFT_EDGE = Comparator.comparingDouble(s -> s.bounds.minX);
+    private static final Comparator<Contact> STRONGEST_FIRST =
+            Comparator.comparingDouble((Contact c) -> c.impulse.lengthSquared()).reversed();
 
     private BodyContacts() {}
 
@@ -33,7 +36,7 @@ public final class BodyContacts {
         for (NmBody body : bodies) {
             if (body.acceptsBodyContacts()) snapshots.add(new Snapshot(body));
         }
-        snapshots.sort(Comparator.comparingDouble(s -> s.bounds.minX));
+        snapshots.sort(BY_LEFT_EDGE);
         for (int i = 0; i < snapshots.size(); i++) {
             Snapshot a = snapshots.get(i);
             for (int j = i + 1; j < snapshots.size(); j++) {
@@ -81,10 +84,21 @@ public final class BodyContacts {
         }
 
         Bounds partBounds() {
-            if (partBounds == null) {
-                partBounds = parts()[0].bounds;
-                for (int index = 1; index < parts.length; index++) partBounds = partBounds.union(parts[index].bounds);
+            if (partBounds != null) return partBounds;
+            // Keep the six extrema in registers instead of allocating a union box per joint.
+            Bounds first = parts()[0].bounds;
+            double x0 = first.minX, y0 = first.minY, z0 = first.minZ;
+            double x1 = first.maxX, y1 = first.maxY, z1 = first.maxZ;
+            for (int i = 1; i < parts.length; i++) {
+                Bounds b = parts[i].bounds;
+                x0 = Math.min(x0, b.minX);
+                y0 = Math.min(y0, b.minY);
+                z0 = Math.min(z0, b.minZ);
+                x1 = Math.max(x1, b.maxX);
+                y1 = Math.max(y1, b.maxY);
+                z1 = Math.max(z1, b.maxZ);
             }
+            partBounds = new Bounds(x0, y0, z0, x1, y1, z1);
             return partBounds;
         }
     }
@@ -122,22 +136,26 @@ public final class BodyContacts {
 
     private static void resolvePair(Snapshot a, Snapshot b, boolean cullSeparatedParts) {
         Part[] partsA = a.parts(), partsB = b.parts();
-        if (cullSeparatedParts && !a.partBounds().intersects(b.partBounds())) return;
+        Bounds rightBounds = cullSeparatedParts ? b.partBounds() : null;
+        if (rightBounds != null && !a.partBounds().intersects(rightBounds)) return;
         V3 separation = a.hips.subtract(b.hips);
         V3 relativeVelocity = a.velocity.subtract(b.velocity);
         double inverseMassA = a.body.inverseContactMass(), inverseMassB = b.body.inverseContactMass();
-        List<Contact> contacts = new ArrayList<>();
+        List<Contact> contacts = null;
         for (Part left : partsA) {
+            if (rightBounds != null && !left.bounds.intersects(rightBounds)) continue;
             for (Part right : partsB) {
                 if (!left.bounds.intersects(right.bounds)) continue;
                 Contact contact = contact(left, right, separation, relativeVelocity, inverseMassA, inverseMassB);
-                if (contact != null) contacts.add(contact);
+                if (contact == null) continue;
+                if (contacts == null) contacts = new ArrayList<>();
+                contacts.add(contact);
             }
         }
         // Many overlapping capsules can describe the same hit. Limit the manifold and give
         // each part at most one impulse per pair so piled bodies do not amplify that hit.
-        contacts.sort(Comparator.comparingDouble((Contact c) -> c.impulse.lengthSquared()).reversed());
-        if (contacts.isEmpty()) return;
+        if (contacts == null) return;
+        contacts.sort(STRONGEST_FIRST);
         boolean[] usedA = new boolean[partsA.length], usedB = new boolean[partsB.length];
         int count = 0;
         for (Contact c : contacts) {

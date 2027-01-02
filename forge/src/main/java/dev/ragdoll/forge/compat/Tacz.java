@@ -65,7 +65,13 @@ public final class Tacz {
     private static Method getGunId, getCommonGunIndex, indexType, indexBulletData, bulletAmount;
     private static Method itemGunId;
     private static Method reloadState, stateType, isReloading;
-    public record Weapon(ResourceLocation id, Profile profile) {}
+    public record Weapon(ResourceLocation id, Profile profile) {
+        /** Choose the reaction per impact, preserving the cached weapon and shotgun grouping. */
+        public Weapon forImpact() {
+            if (profile.shotgun() || profile == OTHER || dev.ragdoll.forge.CompatOptions.Feature.GUN_PROFILES.enabled()) return this;
+            return new Weapon(id, OTHER);
+        }
+    }
 
     private record Contact(long tick, BodyManager.ProjectileContact hit) {}
 

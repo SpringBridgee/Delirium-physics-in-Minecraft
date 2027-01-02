@@ -4,6 +4,8 @@ import dev.ragdoll.forge.AnimationOptions;
 import dev.ragdoll.forge.AnimationOptions.TurnStyle;
 import dev.ragdoll.forge.BloodOptions;
 import dev.ragdoll.forge.BloodOptions.Style;
+import dev.ragdoll.forge.CompatOptions;
+import dev.ragdoll.forge.CompatOptions.Feature;
 import dev.ragdoll.forge.CorpseEquipmentOptions;
 import dev.ragdoll.forge.CorpseEquipmentOptions.PhysicalDrops;
 import dev.ragdoll.forge.CorpseEquipmentOptions.Pickup;
@@ -45,14 +47,18 @@ final class RagdollOptionsScreen extends Screen {
     // Row labels keep their own hint. A widget's tooltip is nullable and can change with its value.
     private record Row(Component name, Scope scope, AbstractWidget widget, Tooltip hint, Runnable restore) {}
 
+    private record ModLabel(Component title, Component status, boolean loaded) {}
+    private record Heading(int y, int height, List<ModLabel> mods, Tooltip hint) {}
+
     private static final int TOP = 49;
-    private static final int ROW = 23;
+    private static final int ROW = CompatGroup.ROW;
     private static final int ACCENT = 0xFF9EE7C2;
     private static final int GOLD = 0xFFFFD682;
     private static final int MUTED = 0xFFBFC5CC;
 
     private final Screen parent;
     private final List<Row> rows = new ArrayList<>();
+    private final List<Heading> headings = new ArrayList<>();
     private Tab tab = Tab.COMMON;
     private Button currentTab;
     private RagdollPreview preview;
@@ -68,6 +74,7 @@ final class RagdollOptionsScreen extends Screen {
     private Boolean walkThroughCorpses;
     private Boolean animatedLocomotion;
     private Boolean meleeContact;
+    private final Map<Feature, Boolean> compat = new EnumMap<>(Feature.class);
     private TurnStyle turnStyle;
     private final Map<Trigger, Boolean> dismemberment = new EnumMap<>(Trigger.class);
     private Boolean hurtRedTint;
@@ -132,18 +139,20 @@ final class RagdollOptionsScreen extends Screen {
         }
 
         rows.clear();
+        headings.clear();
         buildRows();
         int available = bottom - TOP - 23;
-        boolean paging = rows.size() * ROW > available;
-        visibleRows = Math.max(1, (available - (paging ? 23 : 0)) / ROW);
-        pageCount = (rows.size() + visibleRows - 1) / visibleRows;
-        page = Mth.clamp(page, 0, pageCount - 1);
-        firstRow = page * visibleRows;
-        for (int i = firstRow; i < Math.min(rows.size(), firstRow + visibleRows); i++) {
-            AbstractWidget widget = rows.get(i).widget;
-            widget.setY(rowY(i));
-            addRenderableWidget(widget);
+        if (tab == Tab.COMPAT) {
+            layoutCompat(available);
+        } else {
+            int capacity = Math.max(1, (available - (rows.size() * ROW > available ? ROW : 0)) / ROW);
+            pageCount = (rows.size() + capacity - 1) / capacity;
+            page = Mth.clamp(page, 0, pageCount - 1);
+            firstRow = page * capacity;
+            visibleRows = Math.min(capacity, rows.size() - firstRow);
+            for (int i = 0; i < visibleRows; i++) rows.get(firstRow + i).widget.setY(TOP + 21 + i * ROW);
         }
+        for (int i = firstRow; i < firstRow + visibleRows; i++) addRenderableWidget(rows.get(i).widget);
         if (pageCount > 1) {
             int mid = (left + divider) / 2;
             addRenderableWidget(Button.builder(Component.literal("<"), b -> changePage(-1))
@@ -175,6 +184,9 @@ final class RagdollOptionsScreen extends Screen {
     }
 
     private void initDrafts() {
+        for (Feature feature : Feature.values()) {
+            if (feature.spec().isLoaded()) compat.putIfAbsent(feature, feature.enabled());
+        }
         if (skeletonHitbox == null) skeletonHitbox = RagdollOptions.skeletonHitbox();
         if (simulationDistance == null) simulationDistance = RagdollOptions.simulationDistance();
         if (walkThroughCorpses == null) walkThroughCorpses = RagdollOptions.walkThroughCorpses();
@@ -239,7 +251,10 @@ final class RagdollOptionsScreen extends Screen {
                     v -> label(v == Pickup.RIGHT_CLICK ? "pickup_right_click" : "pickup_auto"), v -> pickupMode = v);
         }
         switch (tab) {
-            case COMMON -> toggle("pause_shortcut", Scope.CLIENT, pauseShortcut, true, v -> pauseShortcut = v);
+            case COMMON -> {
+                toggle("pause_shortcut", Scope.CLIENT, pauseShortcut, true, v -> pauseShortcut = v);
+                info(label("key"), RagdollMenu.OPEN.getTranslatedKeyMessage(), label("key_hint"));
+            }
             case PHYSICS -> {
                 toggle("animated_locomotion", motion, animatedLocomotion, false, v -> animatedLocomotion = v);
                 cycle("turn_style", motion, turnStyle, TurnStyle.COORDINATED, List.of(TurnStyle.values()),
@@ -277,18 +292,63 @@ final class RagdollOptionsScreen extends Screen {
                         v -> label(v == ExpiredEquipment.CLEAR ? "expiry_clear" : "expiry_drop"), v -> expiredEquipment = v);
             }
             case COMPAT -> {
-                presence("TaCZ", "tacz");
-                presence("Better Combat", "bettercombat");
-                presence("Better Mob Combat", "bettermobcombat");
-                presence("Hundred Years War", "hundred_years_war");
-                info(label("key"), RagdollMenu.OPEN.getTranslatedKeyMessage(), label("key_hint"));
+                for (var group : CompatGroup.values()) {
+                    for (Feature feature : group.features) {
+                        Scope scope = feature.client ? Scope.CLIENT
+                                : local && CompatOptions.SERVER.isLoaded() ? Scope.WORLD : Scope.LOCKED;
+                        toggle(feature.name().toLowerCase(Locale.ROOT), scope, compat.get(feature),
+                                feature.value().getDefault(), v -> compat.put(feature, v));
+                    }
+                }
             }
         }
     }
 
-    private void presence(String name, String id) {
+    private ModLabel modLabel(String id) {
         boolean loaded = ModList.get().isLoaded(id);
-        info(Component.literal(name), label(loaded ? "present" : "absent"), label("detected_hint"));
+        Component title = label("mod." + id);
+        Component status = label(loaded ? "present" : "absent");
+        if (id.equals("tacz") && font.width(title) + font.width(status) + 28 > divider - left) {
+            title = Component.literal("TaCZ");
+        }
+        return new ModLabel(title, status, loaded);
+    }
+
+    private void layoutCompat(int available) {
+        var labels = new EnumMap<CompatGroup, List<ModLabel>>(CompatGroup.class);
+        boolean stacked = false;
+        for (var group : CompatGroup.values()) {
+            var mods = group.mods.stream().map(this::modLabel).toList();
+            labels.put(group, mods);
+            if (mods.size() < 2) continue;
+            int namesWidth = 0;
+            for (var mod : mods) namesWidth += font.width(mod.title) + font.width(mod.status);
+            if (namesWidth + 60 > divider - left) stacked = true;
+        }
+        var pages = CompatGroup.pages(available, stacked);
+        pageCount = pages.size();
+        page = Mth.clamp(page, 0, pageCount - 1);
+        firstRow = 0;
+        for (int p = 0; p < page; p++) {
+            for (var group : pages.get(p)) firstRow += group.features.size();
+        }
+        int y = TOP + 21;
+        visibleRows = 0;
+        for (var group : pages.get(page)) {
+            Tooltip hint = switch (group) {
+                case COMBAT -> Tooltip.create(label("combat_mods_hint"));
+                case GUNS -> Tooltip.create(label("gun_mods_hint"));
+                case SOLDIERS -> Tooltip.create(label("detected_hint"));
+                case GENERAL -> null;
+            };
+            int height = group.headerHeight(stacked);
+            headings.add(new Heading(y, height, labels.get(group), hint));
+            y += height;
+            for (int i = 0; i < group.features.size(); i++) {
+                rows.get(firstRow + visibleRows++).widget.setY(y);
+                y += ROW;
+            }
+        }
     }
 
     private void info(Component name, Component value, Component tip) {
@@ -300,7 +360,6 @@ final class RagdollOptionsScreen extends Screen {
     }
 
     private int controlX() { return divider - controlWidth - 9; }
-    private int rowY(int index) { return TOP + 21 + (index - firstRow) * ROW; }
 
     private void toggle(String key, Scope scope, Boolean value, boolean initial, Consumer<Boolean> setter) {
         cycle(key, scope, value, initial, List.of(false, true),
@@ -318,7 +377,8 @@ final class RagdollOptionsScreen extends Screen {
     }
 
     private void add(String key, Scope scope, AbstractWidget widget, Tooltip hint, Runnable restore) {
-        widget.active = scope == Scope.CLIENT ? bloodClientLoaded : scope == Scope.WORLD;
+        boolean clientLoaded = tab == Tab.COMPAT ? CompatOptions.CLIENT.isLoaded() : bloodClientLoaded;
+        widget.active = scope == Scope.CLIENT ? clientLoaded : scope == Scope.WORLD;
         if (scope == Scope.LOCKED) widget.setMessage(label(local ? "unavailable" : "server_lock"));
         widget.setTooltip(hint);
         rows.add(new Row(label(key), scope, widget, hint, restore));
@@ -352,6 +412,16 @@ final class RagdollOptionsScreen extends Screen {
     }
 
     private void saveAndClose() {
+        boolean clientChanged = false, serverChanged = false;
+        for (var draft : compat.entrySet()) {
+            Feature feature = draft.getKey();
+            if (!feature.spec().isLoaded() || !feature.client && !local || feature.enabled() == draft.getValue()) continue;
+            feature.value().set(draft.getValue());
+            if (feature.client) clientChanged = true;
+            else serverChanged = true;
+        }
+        if (clientChanged) CompatOptions.CLIENT.save();
+        if (serverChanged) CompatOptions.SERVER.save();
         if (ragdollEditable) {
             RagdollOptions.saveSkeletonHitbox(skeletonHitbox);
             RagdollOptions.saveSimulationDistance(simulationDistance);
@@ -466,10 +536,20 @@ final class RagdollOptionsScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
-        if (mouseX >= left && mouseX < controlX() && mouseY >= rowY(firstRow)) {
-            int index = firstRow + (mouseY - rowY(firstRow)) / ROW;
-            if (index < Math.min(rows.size(), firstRow + visibleRows) && mouseY < rowY(index) + 20) {
-                setTooltipForNextRenderPass(rows.get(index).hint.toCharSequence(minecraft));
+        if (mouseX >= left && mouseX < divider - 3) {
+            for (Heading heading : headings) {
+                if (heading.hint != null && mouseY >= heading.y && mouseY < heading.y + heading.height) {
+                    setTooltipForNextRenderPass(heading.hint.toCharSequence(minecraft));
+                }
+            }
+            if (mouseX < controlX()) {
+                for (int i = firstRow; i < firstRow + visibleRows; i++) {
+                    Row row = rows.get(i);
+                    if (mouseY >= row.widget.getY() && mouseY < row.widget.getY() + row.widget.getHeight()) {
+                        setTooltipForNextRenderPass(row.hint.toCharSequence(minecraft));
+                        break;
+                    }
+                }
             }
         }
         graphics.fill(currentTab.getX(), currentTab.getY() + 18,
@@ -487,28 +567,25 @@ final class RagdollOptionsScreen extends Screen {
         graphics.fill(left, TOP, divider - 3, bottom, 0xCB11161B);
         graphics.fillGradient(divider + 2, TOP, right, bottom, 0xEE1E302F, 0xE510151A);
         graphics.fill(left, TOP + 16, divider - 3, TOP + 17, 0x36FFFFFF);
-        if (tab == Tab.COMPAT) {
-            graphics.drawString(font, label("detected"), left + 8, TOP + 5, ACCENT);
-        } else {
-            int x = left + 8;
-            for (Scope scope : List.of(Scope.CLIENT, Scope.WORLD, Scope.LOCKED)) {
-                Component name = label("scope." + scope.name().toLowerCase(Locale.ROOT));
-                graphics.fill(x, TOP + 6, x + 3, TOP + 12, color(scope));
-                graphics.drawString(font, name, x + 6, TOP + 5, color(scope));
-                x += font.width(name) + 16;
-            }
+        int x = left + 8;
+        for (Scope scope : List.of(Scope.CLIENT, Scope.WORLD, Scope.LOCKED)) {
+            Component name = label("scope." + scope.name().toLowerCase(Locale.ROOT));
+            graphics.fill(x, TOP + 6, x + 3, TOP + 12, color(scope));
+            graphics.drawString(font, name, x + 6, TOP + 5, color(scope));
+            x += font.width(name) + 16;
         }
-        for (int i = firstRow; i < Math.min(rows.size(), firstRow + visibleRows); i++) {
+        for (Heading heading : headings) drawHeading(graphics, heading);
+        int indent = tab == Tab.COMPAT ? 7 : 0;
+        for (int i = firstRow; i < firstRow + visibleRows; i++) {
             Row row = rows.get(i);
-            int y = rowY(i);
+            int y = row.widget.getY();
             int ink = color(row.scope);
-            if (i % 2 == 0) graphics.fill(left + 3, y, controlX(), y + 20, 0x0BFFFFFF);
-            graphics.fill(left + 7, y + 5, left + 10, y + 15, ink);
-            int room = controlX() - left - 18;
+            if (tab == Tab.COMPAT || i % 2 == 0) graphics.fill(left + 3, y, controlX(), y + 20, 0x0BFFFFFF);
+            graphics.fill(left + 7 + indent, y + 5, left + 10 + indent, y + 15, ink);
+            int room = controlX() - left - 18 - indent;
             String name = row.name.getString();
-            boolean clipped = font.width(name) > room;
-            if (clipped) name = font.plainSubstrByWidth(name, room - font.width("...")) + "...";
-            graphics.drawString(font, name, left + 14, y + 6, row.scope == Scope.LOCKED ? MUTED : 0xFFFFFF);
+            if (font.width(name) > room) name = font.plainSubstrByWidth(name, room - font.width("...")) + "...";
+            graphics.drawString(font, name, left + 14 + indent, y + 6, row.scope == Scope.LOCKED ? MUTED : 0xFFFFFF);
         }
         if (pageCount > 1) {
             graphics.drawCenteredString(font, (page + 1) + " / " + pageCount, (left + divider) / 2, bottom - 18, MUTED);
@@ -517,6 +594,29 @@ final class RagdollOptionsScreen extends Screen {
         preview.render(graphics, divider + 4, TOP + 17, right - divider - 6, bottom - TOP - 45,
                 Boolean.TRUE.equals(hurtRedTint), bloodStyle == Style.PIXEL, Boolean.TRUE.equals(wounds),
                 Boolean.TRUE.equals(bodyBlood) ? opacity / 100f : 0);
+    }
+
+    private void drawHeading(GuiGraphics graphics, Heading heading) {
+        int x = left + 7, end = divider - 10, y = heading.y;
+        graphics.fill(left + 3, y, divider - 6, y + heading.height - 2, 0x30299276);
+        if (heading.mods.isEmpty()) {
+            graphics.drawString(font, label("mod.general"), x, y + 4, ACCENT);
+        } else if (heading.mods.size() == 1) {
+            drawModLabel(graphics, heading.mods.get(0), x, end, y + 4);
+        } else if (heading.height > CompatGroup.HEADER) {
+            drawModLabel(graphics, heading.mods.get(0), x, end, y + 1);
+            drawModLabel(graphics, heading.mods.get(1), x, end, y + 12);
+        } else {
+            ModLabel second = heading.mods.get(1);
+            int split = end - font.width(second.title) - font.width(second.status) - 10;
+            drawModLabel(graphics, heading.mods.get(0), x, split - 22, y + 4);
+            drawModLabel(graphics, second, split, end, y + 4);
+        }
+    }
+
+    private void drawModLabel(GuiGraphics graphics, ModLabel mod, int x, int end, int y) {
+        graphics.drawString(font, mod.title, x, y, ACCENT);
+        graphics.drawString(font, mod.status, end - font.width(mod.status), y, mod.loaded ? 0xFF9FE986 : MUTED);
     }
 
     private static int color(Scope scope) {

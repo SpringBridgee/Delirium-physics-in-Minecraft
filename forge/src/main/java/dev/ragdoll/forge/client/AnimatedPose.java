@@ -20,8 +20,8 @@ public final class AnimatedPose {
         double[] from, last;
     }
     private AnimatedPose() {}
-    public static void clear() { STATES.clear(); }
-    public static void remove(LivingEntity entity) { STATES.remove(entity); }
+    public static void clear() { STATES.clear(); CombatTransition.clear(); }
+    public static void remove(LivingEntity entity) { STATES.remove(entity); CombatTransition.remove(entity); }
 
     public static PoseSource base(LivingEntity entity, float delta) {
         double[] origin={Math.floor(entity.getX()),Math.floor(entity.getY()),Math.floor(entity.getZ())};

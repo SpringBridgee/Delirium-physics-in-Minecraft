@@ -12,7 +12,7 @@ import dev.ragdoll.forge.body.CorpseLead;
 import dev.ragdoll.forge.compat.Tacz;
 import dev.ragdoll.nm.NmBody;
 import dev.ragdoll.nm.NmSystem;
-import dev.ragdoll.physics.Skeleton;
+import dev.ragdoll.pose.PoseBuffer;
 import dev.ragdoll.physics.BipedSize;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
@@ -46,7 +46,7 @@ import java.util.Map;
  */
 public class RagdollEntity extends Entity implements PoseSource {
     public static final int CORPSE_LIFETIME = 20 * 60;
-    public static final int STATE_FLOATS = Skeleton.PARTS * 7;
+    public static final int STATE_FLOATS = PoseBuffer.LENGTH;
 
     private static final EntityDataAccessor<Boolean> CORPSE =
             SynchedEntityData.defineId(RagdollEntity.class, EntityDataSerializers.BOOLEAN);
@@ -105,10 +105,7 @@ public class RagdollEntity extends Entity implements PoseSource {
     private double[] lastState;
 
     // ---- client ----
-    private final double[] netState = new double[STATE_FLOATS];
-    private final double[] curState = new double[STATE_FLOATS];
-    private final double[] prevState = new double[STATE_FLOATS];
-    private boolean hasState;
+    private PoseBuffer clientPose;
     private int clientSevered;
 
     public RagdollEntity(EntityType<? extends RagdollEntity> type, Level level) {
@@ -275,7 +272,7 @@ public class RagdollEntity extends Entity implements PoseSource {
       return !isRemoved() && (body != null || pendingBodyState != null);
    }
     @Override public Packet<ClientGamePacketListener> getAddEntityPacket() { return NetworkHooks.getEntitySpawningPacket(this); }
-    @Override public boolean isPickable() { return !isRemoved() && (level().isClientSide ? hasState : body != null); }
+    @Override public boolean isPickable() { return !isRemoved() && (level().isClientSide ? hasState() : body != null); }
     @Override public boolean canBeHitByProjectile() { return false; }
     @Override public boolean isPushable() { return false; }
     @Override public boolean canBeCollidedWith() { return false; }
@@ -503,28 +500,29 @@ public class RagdollEntity extends Entity implements PoseSource {
 
     public void receiveState(double[] state, int severed) {
         clientSevered = severed;
-        System.arraycopy(state, 0, netState, 0, STATE_FLOATS);
-        if (!hasState) {
-            System.arraycopy(state, 0, curState, 0, STATE_FLOATS);
-            System.arraycopy(state, 0, prevState, 0, STATE_FLOATS);
-            hasState = true;
-            setBoundingBox(BodyIO.bounds(curState, size(), clientSevered));
-        }
+        if (clientPose == null) {
+            clientPose = new PoseBuffer(state);
+            updateClientBounds();
+        } else clientPose.receive(state);
     }
 
     public void clearClientState() {
-        hasState = false;
+        clientPose = null;
+        clientSevered = 0;
     }
 
     private void clientTick() {
-        if (!hasState) return;
-        System.arraycopy(curState, 0, prevState, 0, STATE_FLOATS);
-        System.arraycopy(netState, 0, curState, 0, STATE_FLOATS);
-        setBoundingBox(BodyIO.bounds(curState, size(), clientSevered));
+        if (clientPose == null) return;
+        clientPose.advance();
+        updateClientBounds();
+    }
+
+    private void updateClientBounds() {
+        setBoundingBox(BodyIO.bounds(clientPose.current(), size(), clientSevered));
     }
 
     public boolean hasState() {
-        return hasState;
+        return clientPose != null;
     }
 
     @Override
@@ -534,11 +532,7 @@ public class RagdollEntity extends Entity implements PoseSource {
 
     @Override
     public void lerpPart(int part, float tickDelta, double[] tOut, Quaternionf qOut) {
-        int o = part * 7;
-        for (int i = 0; i < 3; i++) tOut[i] = prevState[o + i] + (curState[o + i] - prevState[o + i]) * tickDelta;
-        Quaternionf a = new Quaternionf((float) prevState[o + 3], (float) prevState[o + 4], (float) prevState[o + 5], (float) prevState[o + 6]);
-        Quaternionf b = new Quaternionf((float) curState[o + 3], (float) curState[o + 4], (float) curState[o + 5], (float) curState[o + 6]);
-        a.slerp(b, tickDelta, qOut);
+        clientPose.lerpPart(part, tickDelta, tOut, qOut);
     }
 
     @Override

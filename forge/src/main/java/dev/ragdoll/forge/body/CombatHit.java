@@ -24,7 +24,11 @@ public record CombatHit(String kind, Vec3 sweep, CombatStrike strike) {
         if (weapon == null || weapon.isEmpty()) weapon = attacker.getMainHandItem();
         boolean blade = weapon.getItem() instanceof SwordItem || weapon.getItem() instanceof AxeItem
                 || weapon.is(ItemTags.SWORDS) || weapon.is(ItemTags.AXES);
-        return melee(attack, blade, attacker.getYRot());
+        CombatHit hit = melee(attack, blade, attacker.getYRot());
+        if (hit.sweep.lengthSqr() > 0 && !dev.ragdoll.forge.CompatOptions.Feature.DIRECTIONAL_CUTS.enabled()) {
+            return new CombatHit(hit.kind, Vec3.ZERO, hit.strike);
+        }
+        return hit;
     }
 
     public static CombatHit melee(CombatStrike.Selection attack, boolean blade, float yaw) {

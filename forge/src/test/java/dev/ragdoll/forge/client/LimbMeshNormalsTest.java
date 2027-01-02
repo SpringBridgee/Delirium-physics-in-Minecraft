@@ -3,11 +3,15 @@ package dev.ragdoll.forge.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.ragdoll.entity.PoseSource;
+import dev.ragdoll.physics.BipedSize;
 import dev.ragdoll.physics.Skeleton;
 import dev.ragdoll.pose.M;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class LimbMeshNormalsTest {
    private static final class Capture implements VertexConsumer {
@@ -48,6 +52,39 @@ class LimbMeshNormalsTest {
          System.arraycopy(t, 0, position, 0, 3);
          rotation.set((float)q[0], (float)q[1], (float)q[2], (float)q[3]);
       };
+   }
+
+   @Test
+   void indexedLayersFollowDecalSkinningAcrossPosesAndSizes() {
+      // An unbent adult has a known inverse transform from world space to model pixels.
+      // Compare every emitted corner to the independent point sampler used by wound decals.
+      Capture rest = layers(pose(0));
+      int vertices = 42 * 4;
+      assertEquals(12 * vertices, rest.positions.size());
+      for (double angle : new double[]{.01, 1.5, 2.95, .62}) {
+         for (var size : BipedSize.values()) {
+            var bent = PoseSource.sized(pose(angle), size);
+            Capture frame = layers(bent);
+            assertEquals(rest.positions.size(), frame.positions.size());
+            for (int i = 0; i < frame.positions.size(); i++) {
+               var p = rest.positions.get(i);
+               var ref = LimbMesh.skinPoint(bent, i / vertices % 4, p[0] * 16, (1.5 - p[1]) * 16, -p[2] * 16);
+               assertArrayEquals(rest.uvs.get(i), frame.uvs.get(i));
+               for (int axis = 0; axis < 3; axis++)
+                  assertEquals(ref[axis], frame.positions.get(i)[axis], 2e-6);
+            }
+         }
+      }
+   }
+
+   private static Capture layers(PoseSource pose) {
+      var stack = new PoseStack();
+      var out = new Capture();
+      LimbMesh.draw(pose, 0, 0, 0, 0, stack, out, 0, 0);
+      LimbMesh.drawOuter(pose, 0, 0, 0, 0, stack, out, 0, 0, false);
+      LimbMesh.drawArmor(pose, 0, 0, 0, 0, stack, out, 0, 0, true, false, 1, 1, 1);
+      LimbMesh.drawArmor(pose, 0, 0, 0, 0, stack, out, 0, 0, false, true, 1, 1, 1);
+      return out;
    }
 
    @Test

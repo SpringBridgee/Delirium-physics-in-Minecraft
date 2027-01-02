@@ -92,7 +92,6 @@ public final class BetterCombatAnimation {
 
         AttackPose.Frame frame(Object player, float delta, boolean both, boolean leftMain) throws ReflectiveOperationException {
             setDelta.invoke(player, delta);
-            if (!Boolean.TRUE.equals(active.invoke(player))) return null;
             return new AttackPose.Frame(arm(player, "rightArm", "rightItem", right),
                     arm(player, "leftArm", "leftItem", left), rotation(player, "body"),
                     rotation(player, "torso"), both, leftMain);
@@ -102,7 +101,8 @@ public final class BetterCombatAnimation {
     private static boolean warned;
 
     public static PoseSource sample(PoseSource pose, ClientBodies.Pose tracked, LivingEntity entity, float delta) {
-        if (READER == null || !(entity instanceof Mob mob) || !mob.isAlive() || mob.hurtTime > 0
+        if (READER == null || !dev.ragdoll.forge.CompatOptions.betterCombatPoses()
+                || !(entity instanceof Mob mob) || !mob.isAlive() || mob.hurtTime > 0
                 || (tracked != null && !tracked.combatAllowed) || ClientBodies.severed(mob.getId()) != 0
                 || mob.isUsingItem() || mob.getMainHandItem().isEmpty()) return null;
         Access host = HOST.get(mob.getClass());
@@ -120,7 +120,7 @@ public final class BetterCombatAnimation {
             pose.lerpPart(Skeleton.BODY, delta, new double[3], chest);
             if (chest.transformPositiveY(new Vector3f()).y < .65f) return null;
             var frame = READER.frame(player, delta, both, mob.getMainArm() == HumanoidArm.LEFT);
-            return frame == null ? null : new AttackPose(pose, delta, frame);
+            return new AttackPose(pose, delta, frame, active);
         } catch (ReflectiveOperationException | LinkageError | RuntimeException problem) {
             if (!warned) RagdollForge.LOG.warn("Cannot sample optional combat animation, using rig motion", problem);
             warned = true;

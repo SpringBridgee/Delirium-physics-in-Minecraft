@@ -13,15 +13,16 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class PhysicsExecutor {
     private static final int PARALLEL_THRESHOLD = 4;
+    // The caller runs one slice. Bound the rest to the same worker count for the pool's lifetime.
+    private static final int PARALLELISM = Math.max(2, Math.min(8, Runtime.getRuntime().availableProcessors() - 1));
     private static ExecutorService pool;
 
     private PhysicsExecutor() {}
 
     private static synchronized ExecutorService pool() {
         if (pool == null || pool.isShutdown()) {
-            int workers = Math.max(2, Math.min(8, Runtime.getRuntime().availableProcessors() - 1));
             AtomicInteger id = new AtomicInteger(1);
-            pool = Executors.newFixedThreadPool(workers, task -> {
+            pool = Executors.newFixedThreadPool(PARALLELISM - 1, task -> {
                 Thread thread = new Thread(task, "ActiveRagdoll-Physics-" + id.getAndIncrement());
                 thread.setDaemon(true);
                 return thread;
@@ -37,29 +38,46 @@ final class PhysicsExecutor {
             return;
         }
         ExecutorService exec = pool();
-        int maxWorkers = Math.max(2, Math.min(8, Runtime.getRuntime().availableProcessors() - 1));
-        int slices = Math.min(maxWorkers, count);
-        int per = (count + slices - 1) / slices;
+        int slices = Math.min(PARALLELISM, count);
         List<Future<?>> futures = new ArrayList<>(slices - 1);
-        for (int s = 1; s < slices; s++) {
-            int from = s * per;
-            if (from >= count) break;
-            int to = Math.min(count, from + per);
-            futures.add(exec.submit(() -> runRange(tasks, from, to)));
+        Throwable failure = null;
+        try {
+            for (int s = 1; s < slices; s++) {
+                int from = s * count / slices;
+                int to = (s + 1) * count / slices;
+                futures.add(exec.submit(() -> runRange(tasks, from, to)));
+            }
+            runRange(tasks, 0, count / slices);
+        } catch (RuntimeException | Error ex) {
+            failure = ex;
         }
-        // Run the first slice inline on the server thread instead of letting it sit idle waiting.
-        runRange(tasks, 0, Math.min(count, per));
-        for (int i = 0; i < futures.size(); i++) {
+        awaitWorkers(futures, failure);
+    }
+
+    // Once stepAll returns, level cleanup may immediately destroy every native handle.
+    // Even interruption or a failed submission must drain all work already handed out.
+    private static void awaitWorkers(List<Future<?>> futures, Throwable failure) {
+        InterruptedException interrupted = null;
+        for (int i = 0; i < futures.size();) {
             try {
                 futures.get(i).get();
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("Interrupted during parallel physics step", e);
+                interrupted = e;
+                continue;
             } catch (ExecutionException e) {
-                if (e.getCause() instanceof RuntimeException runtime) throw runtime;
-                throw new IllegalStateException("Parallel physics step failed", e.getCause());
+                if (failure == null) failure = e.getCause();
+                else if (failure != e.getCause()) failure.addSuppressed(e.getCause());
             }
+            i++;
         }
+        if (interrupted != null) {
+            Thread.currentThread().interrupt();
+            if (failure == null) throw new IllegalStateException("Interrupted during parallel physics step", interrupted);
+            failure.addSuppressed(interrupted);
+        }
+        if (failure instanceof Error error) throw error;
+        if (failure instanceof RuntimeException runtime) throw runtime;
+        if (failure != null) throw new IllegalStateException("Parallel physics step failed", failure);
     }
 
     private static void runRange(List<Runnable> tasks, int from, int to) {
@@ -68,7 +86,8 @@ final class PhysicsExecutor {
 
     static synchronized void shutdown() {
         if (pool != null) {
-            pool.shutdownNow();
+            // Queued tasks have futures the server may still be waiting for.
+            pool.shutdown();
             pool = null;
         }
     }

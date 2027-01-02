@@ -4,14 +4,29 @@ import dev.ragdoll.forge.body.HostTypes;
 import java.lang.reflect.Method;
 import java.util.Optional;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 
-/** Optional integration with the common-side skin catalogue in Hundred Years War 0.6.4r. */
+/** Optional integration with Hundred Years War soldier skins, equipment and combat. */
 public final class HundredYearsWar {
+    private static final double THRUST_SLOPE = Math.tan(Math.toRadians(30));
+
     private HundredYearsWar() {}
+
+    /** Use torso yaw at contact, never the direction from the attacker to a prospective victim. */
+    public static boolean inThrustLine(Mob soldier, Entity victim) {
+        if (!victim.isAlive() || victim.level() != soldier.level()) return false;
+        double yaw = Math.toRadians(soldier.yBodyRot);
+        double sin = Math.sin(yaw), cos = Math.cos(yaw);
+        double x = victim.getX() - soldier.getX(), z = victim.getZ() - soldier.getZ();
+        double forward = z * cos - x * sin, lateral = Math.abs(x * cos + z * sin);
+        // Cap aim correction at 30 degrees in a scrum and narrow it towards the tip of a long pike.
+        return forward > 0 && lateral <= forward * THRUST_SLOPE
+                && lateral <= .35 + victim.getBbWidth() * .5 + forward * .12;
+    }
 
     private record Catalog(Method target, Method humanoid, Method assigned, Method entryForEntity, Method entryPath, Method defaultPath, Method texture) {
         ResourceLocation skin(Mob mob) {

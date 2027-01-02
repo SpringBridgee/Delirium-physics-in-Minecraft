@@ -71,6 +71,8 @@ public class RagdollForge {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, RagdollOptions.SPEC);
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, CorpseEquipmentOptions.SERVER, "activeragdoll-equipment-server.toml");
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, BloodOptions.CLIENT);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, CompatOptions.CLIENT, "activeragdoll-compat-client.toml");
+        ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, CompatOptions.SERVER, "activeragdoll-compat-server.toml");
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, BloodOptions.SERVER);
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, AnimationOptions.SERVER, "activeragdoll-animation-server.toml");
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, DismembermentOptions.SERVER, "activeragdoll-dismemberment-server.toml");
@@ -101,7 +103,7 @@ public class RagdollForge {
         LOG.info("Delirium Physics {} ready ({}, body fitted, scale {}, {} ms). Rig check: {}",
                 nm.lib.nm_version(), nm.standalone ? "standalone" : "local GTA IV", nm.scale,
                 (System.nanoTime() - t0) / 1_000_000, nm.rigReport());
-        LOG.info("Get-up: {}", nm.clips != null ? "local GTA IV clips" : "built-in keyframes");
+        LOG.info("Get-up: {}", nm.clips != null ? nm.clips.description() : "built-in keyframes");
     }
 
     public static boolean enablePhysicsAfterExport() {

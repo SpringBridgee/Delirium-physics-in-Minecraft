@@ -7,15 +7,15 @@
 
 <p align="center">
   <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases"><img src="https://img.shields.io/github/v/release/SpringBridgee/Delirium-physics-in-Minecraft?label=release&color=2ea44f" alt="Latest release"></a>
-  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.1-neoforge-1.21.1"><img src="https://img.shields.io/badge/NeoForge-1.21.1-e04e14" alt="NeoForge 1.21.1"></a>
-  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.1"><img src="https://img.shields.io/badge/Forge-1.20.1-40597d" alt="Forge 1.20.1"></a>
+  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.3-neoforge-1.21.1"><img src="https://img.shields.io/badge/NeoForge-1.21.1-e04e14" alt="NeoForge 1.21.1"></a>
+  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/Forge-1.20.1-40597d" alt="Forge 1.20.1"></a>
   <img src="https://img.shields.io/badge/Windows-x64-0078d4" alt="Windows x64">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/SpringBridgee/Delirium-physics-in-Minecraft?color=blue" alt="License"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.1.jar"><b>Download for NeoForge 1.21.1</b></a>
-  &nbsp;·&nbsp; <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1/active-ragdoll-forge-0.4.1.jar"><b>Download for Forge 1.20.1</b></a>
+  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.3.jar"><b>Download for NeoForge 1.21.1</b></a>
+  &nbsp;·&nbsp; <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3/active-ragdoll-forge-0.4.3.jar"><b>Download for Forge 1.20.1</b></a>
   &nbsp;·&nbsp; <a href="https://www.curseforge.com/minecraft/mc-mods/delirium-physics">CurseForge</a>
   &nbsp;·&nbsp; <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/blob/1.21.1/docs/install.md"><b>NeoForge install guide</b></a>
   &nbsp;·&nbsp; <a href="docs/install.md"><b>Forge install guide</b></a>
@@ -23,10 +23,12 @@
   &nbsp;·&nbsp; <a href="README.zh-CN.md">中文说明</a>
 </p>
 
+> **0.4.3** adds physical adult cows and six motion-captured get-ups. Use the zombie button on the pause screen to preview the model and adjust each integration.
+
 | Minecraft | Loader | Java | Source branch | Windows x64 download |
 | --- | --- | --- | --- | --- |
-| 1.21.1 | NeoForge 21.1.262+ | 21 | [`1.21.1`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/1.21.1) | [NeoForge 0.4.1 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.1.jar) |
-| 1.20.1 | Forge 47.2+ | 17 | [`main`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/main) | [Forge 0.4.1 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1/active-ragdoll-forge-0.4.1.jar) |
+| 1.21.1 | NeoForge 21.1.262+ | 21 | [`1.21.1`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/1.21.1) | [NeoForge 0.4.3 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.3.jar) |
+| 1.20.1 | Forge 47.2+ | 17 | [`main`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/main) | [Forge 0.4.3 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3/active-ragdoll-forge-0.4.3.jar) |
 
 <p align="center">
   <img src="docs/media/hero.gif" width="640" alt="A zombie pushed off a wall grabs the edge, hangs on, then drops and lands">
@@ -79,7 +81,7 @@
 [Delirium Physics](https://github.com/PVCPC/delirium-physics) brings Euphoria-style character physics to Minecraft. A mob can brace after a shove, catch an edge as it falls, or get back up after an explosion. Forge also offers animated locomotion with a handoff to physics on impact.
 
 > [!IMPORTANT]
-> **Put [active-ragdoll-forge-0.4.1.jar](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1/active-ragdoll-forge-0.4.1.jar) in your instance’s `mods/` folder and launch Forge.** The mod unpacks and verifies the bundled physics engine offline. If you’re upgrading, remove the old Active Ragdoll JAR first. Keep your settings and local data. For multiplayer, install the same JAR on the server and every client.
+> **Put [active-ragdoll-forge-0.4.3.jar](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3/active-ragdoll-forge-0.4.3.jar) in your instance’s `mods/` folder and launch Forge.** The mod unpacks and verifies the bundled physics engine offline. If you’re upgrading, remove the old Active Ragdoll JAR first. Keep your settings and local data. For multiplayer, install the same JAR on the server and every client.
 
 > [!NOTE]
 > **This project is almost 100% written by AI** ([Claude Code](https://claude.com/claude-code) and Codex). The author
@@ -88,7 +90,7 @@
 
 ## Status
 
-[Forge 0.4.1 changelog](CHANGELOG.md#forge-v041) · [Installation and upgrades](docs/install.md) · [All releases](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases)
+[Forge 0.4.3 changelog](CHANGELOG.md#forge-1201-v043) · [Installation and upgrades](docs/install.md) · [All releases](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases)
 
 Minecraft Java 1.20.1 · Forge 47.2+ · 64-bit Java 17 · Windows x64 · x86-64-v3 CPU (including AVX2 and FMA). The details below cover Forge 1.20.1, tested mainly on headless servers. [NeoForge 1.21.1 guide](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/1.21.1)
 
@@ -99,7 +101,7 @@ Minecraft Java 1.20.1 · Forge 47.2+ · 64-bit Java 17 · Windows x64 · x86-64-
 - Hit reactions where you hit (fists, weapons), arrows that stay in the body with bleeding, explosions
 - Forge continuous bleeding is enabled by default in new configurations. Disable it from the in-world mod menu or set `continuousBleeding = false` in the world’s `serverconfig/activeragdoll-server.toml`. Ordinary wounds then bleed for about 10–30 seconds and severed wounds for up to 45 seconds. Gravity drives surface trails up to one block long, stains clothing and armor, and feeds bounded ground pools. Wound timers and body/item stains are saved with the entity. Ground stains still use the client’s cleanup rules.
 - Skeletons, strays and wither skeletons use black impact scars and bone debris matching their vanilla texture colors. Enable Skeleton Blood in the in-world mod menu or set `skeletonBlood = true` in the same server config to give new wounds the standard blood effects.
-- Built-in get-up poses from the front or back, with optional clips for the local profile
+- [Six CMU motions](docs/dev.md#get-up-clips) cover face-down, face-up and side starts. A mob hit while rising can take a step to keep its balance.
 - [Corpse leads](docs/corpse-leads.md) attach to individual body segments for dragging or suspension from fences. Fence ties survive chunk reload.
 - On Forge, the bundled [Delirium SDK](native-patches/README.md) lets hard impacts with walls or the floor injure living ragdolls. A single landing is charged once across physics and vanilla fall damage.
 - Forge has independent switches for explosion, blade and high-speed impact dismemberment. Collision and blast marks use the damage dealt to determine their size and density.
@@ -117,7 +119,7 @@ Minecraft Java 1.20.1 · Forge 47.2+ · 64-bit Java 17 · Windows x64 · x86-64-
 ## Known limits
 
 - The standalone and local profiles can differ in proportions, impact reactions and recovery. Large turns may take several steps.
-- Forge supports zombies, skeletons and their variants, piglins and illagers. In-game coverage is limited for some mobs and Hundred Years War combinations. Gun tests use TACZ 1.2.0.
+- Forge supports zombies, skeletons and their variants, piglins, illagers and adult cows. In-game coverage is limited for some mobs and Hundred Years War combinations. Gun tests use TACZ 1.2.0.
 - Fabric 0.3.1 predates standalone support, skeletons and TACZ integration.
 
 ## Playing
@@ -133,5 +135,5 @@ With command permissions, use `/ragdoll` to spawn a dummy, `/ragdoll shove [stre
 
 ## Licence
 
-GPL-3.0-only, see [LICENSE](LICENSE). Delirium, Fabric, Forge, JNA and the games: [THIRD_PARTY.md](THIRD_PARTY.md).
+The code is licensed under [GPL-3.0-only](LICENSE). See [THIRD_PARTY.md](THIRD_PARTY.md) for the separate CMU motion data terms and other third-party notices.
 Not affiliated with or endorsed by Rockstar Games, Take-Two Interactive, NaturalMotion, Mojang or Microsoft.

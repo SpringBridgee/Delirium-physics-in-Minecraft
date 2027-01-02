@@ -112,8 +112,7 @@ class NmBodyTest {
 
     @Test
     void balanceExperiment() {
-        nm();
-        setStepLimit(0);
+        nm().lib.nm_set_step_limit(0);
         for (String kind : new String[]{"blocks", "plane"}) {
             for (double push : new double[]{0, 30, 60, 100, 150, 200}) {
                 NmBody b = NmBody.takeOver(nm(), new double[]{0.5, 64, 0.5}, 0, 0, 0, 0, new double[]{0, 0, 0},
@@ -126,13 +125,6 @@ class NmBodyTest {
                 b.destroy();
             }
         }
-    }
-
-    interface StepLimit extends com.sun.jna.Library { void nm_set_step_limit(int on); }
-
-    static void setStepLimit(int on) {
-        StepLimit s = com.sun.jna.Native.load(CFG.resolve("delirium_physics.dll").toString(), StepLimit.class);
-        s.nm_set_step_limit(on);
     }
 
     @Test
@@ -222,7 +214,7 @@ class NmBodyTest {
     @Test
     void getUpFramesMatchTheActiveProfile() {
         GetUpClips c = nm().clips;
-        if (nm().standalone && c != null) throw new AssertionError("standalone loaded local clips");
+        if (nm().standalone && c != null && !c.captured()) throw new AssertionError("standalone loaded local clips");
         for (int k = 0; k < 2; k++) {
             double[][][] f;
             if (c != null) {
@@ -385,7 +377,7 @@ class NmBodyTest {
     @Test
     void livingGetUpDurationFollowsHealthRatio() {
         double[] health = {200, 100, 20};
-        int[] expectedTicks = {36, 39, 42};
+        int[] expectedTicks = {30, 32, 34};
         for (int i = 0; i < health.length; i++) {
             NmBody b = stand(0);
             try {
@@ -405,12 +397,24 @@ class NmBodyTest {
                 if (elapsed != expectedTicks[i]) {
                     throw new AssertionError("health " + health[i] + " took " + elapsed + " ticks");
                 }
+                double[] before = b.renderState();
                 b.finishGetUpAndBalance();
+                assertPoseContinuous(before, b.renderState());
                 run(b, 10, 0);
                 if (!b.uprightAt(64)) throw new AssertionError("delayed get-up failed to finish upright");
             } finally {
                 b.destroy();
             }
+        }
+    }
+
+    private static void assertPoseContinuous(double[] before, double[] after) {
+        for (int i = 0; i < before.length; i += 7) {
+            double delta = 0, dot = 0;
+            for (int j = 0; j < 3; j++) delta += Math.pow(before[i + j] - after[i + j], 2);
+            for (int j = 3; j < 7; j++) dot += before[i + j] * after[i + j];
+            if (delta > .02 * .02 || Math.abs(dot) < .999)
+                throw new AssertionError("snapped to the end frame at part " + i / 7);
         }
     }
 
@@ -1020,7 +1024,7 @@ class NmBodyTest {
     }
 
     @Test
-    void meleeWithoutHandCoverStillMovesTheBody() throws ReflectiveOperationException {
+    void meleeWithoutHandCoverStillMovesTheBody() throws ReflectiveOperationException, java.io.IOException {
         NmBody body = stand(0);
         try {
             run(body, 25, 0);
@@ -1032,7 +1036,7 @@ class NmBodyTest {
             var field = NmBody.class.getDeclaredField("agent");
             field.setAccessible(true);
             var agent = (com.sun.jna.Pointer) field.get(body);
-            var parameters = com.sun.jna.Native.load(CFG.resolve("delirium_physics.dll").toString(), FlinchParameters.class);
+            var parameters = com.sun.jna.Native.load(SdkLibrary.resolve(CFG).path().toString(), FlinchParameters.class);
             run(body, 12, 0);
             float[] enabled = new float[1];
             for (String arm : List.of("useLeftArm", "useRightArm")) {

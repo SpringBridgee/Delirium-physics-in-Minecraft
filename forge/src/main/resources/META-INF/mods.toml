@@ -10,7 +10,7 @@ displayName = "Active Ragdoll"
 displayURL = "https://github.com/SpringBridgee/Delirium-physics-in-Minecraft"
 authors = "SpringBridgee"
 description = '''
-Active ragdolls for humanoids, swimming, wound reactions and physical equipment drops.
+Active ragdolls for humanoids and adult cows, with physical combat, motion-captured get-ups, wound reactions and equipment drops.
 Includes offline Delirium Physics for Windows x64 with an x86-64-v3 CPU (AVX2 and FMA).
 Supports Timeless and Classics Zero (TACZ) gun reactions.
 '''

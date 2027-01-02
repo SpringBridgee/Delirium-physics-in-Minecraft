@@ -39,17 +39,65 @@ public final class BodyBlood {
     private static final EquipmentSlot[] ARMOR_SLOTS = {
             EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };
-    private static final Map<Integer, ListTag> MARKS = new HashMap<>();
+    private static final Map<Integer, SkinMarks> MARKS = new HashMap<>();
     private static final int MAX_FLOWS = 4096;
     private static final Map<Long, PixelBlood.Flow> FLOWS = new LinkedHashMap<>(64, .75f, true);
 
     private BodyBlood() {}
 
+    /** Index the server's trail once per tracking update. The index lives exactly as long as its marks. */
+    static final class SkinMarks {
+        final ListTag marks;
+        private final Map<Long, Runoff> runoff;
+
+        private static final class Runoff {
+            boolean head, body;
+            int underarm, sleeve;
+
+            void include(CompoundTag mark) {
+                int part = mark.getInt("Part");
+                if (part == Skeleton.HEAD) {
+                    head = true;
+                    return;
+                }
+                body = true;
+                if (!mark.contains("Face") || mark.getInt("Face") != 0) return;
+                int side = mark.getInt("Side");
+                if (Math.abs(side) != 1) return;
+                int arm = side > 0 ? Skeleton.L_UARM : Skeleton.R_UARM;
+                if (part == Skeleton.BODY) underarm |= 1 << arm;
+                if (part == arm) sleeve |= 1 << arm;
+            }
+        }
+
+        SkinMarks(ListTag marks) {
+            this.marks = marks;
+            Map<Long, Runoff> sources = null;
+            for (int i = 0; i < marks.size(); ++i) {
+                var mark = marks.getCompound(i);
+                if (!mark.getBoolean("Runoff") || !mark.contains("Source")) continue;
+                if (sources == null) sources = new HashMap<>();
+                long source = mark.getLong("Source");
+                sources.computeIfAbsent(source, ignored -> new Runoff()).include(mark);
+            }
+            runoff = sources == null ? Map.of() : sources;
+        }
+
+        HeadTrail.Neck neck(CompoundTag wound, boolean pixel, LimbMesh.DecalPose pose, Appearance appearance, int severed) {
+            // Pixel skin hides all server runoff. Detailed skin can already have a full path.
+            Runoff path = pixel ? null : runoff.get(wound.getLong("Seed"));
+            // A deposit on the side of the torso is buried under the arm. Complete just the
+            // exposed sleeve, and only until the server has already stained that same face.
+            int missing = path != null && path.body ? path.underarm & ~path.sleeve : -1;
+            return missing == 0 ? null : new HeadTrail.Neck(pose, appearance, severed, path != null && path.head, missing);
+        }
+    }
+
     public static void receive(int id, CompoundTag tag) {
         if (tag == null) return;
         ListTag list = tag.getList("Marks", Tag.TAG_COMPOUND).copy();
         while (list.size() > BloodMarks.MAX) list.remove(list.size() - 1);
-        MARKS.put(id, list);
+        MARKS.put(id, new SkinMarks(list));
     }
 
     public static void remove(int id) { MARKS.remove(id); }
@@ -62,8 +110,9 @@ public final class BodyBlood {
     }
 
     public static void drawCow(Entity entity, CowPose pose, float delta, PoseStack stack, MultiBufferSource buffers, int light) {
-        var marks = MARKS.get(entity.getId());
-        if (marks == null || marks.isEmpty() || entity.isInvisible() || ShaderPass.shadows() || !BloodOptions.BODY_BLOOD.get()) return;
+        var skin = MARKS.get(entity.getId());
+        if (skin == null || skin.marks.isEmpty() || entity.isInvisible() || ShaderPass.shadows() || !BloodOptions.BODY_BLOOD.get()) return;
+        var marks = skin.marks;
         boolean pixel = BloodOptions.STYLE.get() == BloodOptions.Style.PIXEL;
         Vec3 origin = new Vec3(Mth.lerp(delta, entity.xOld, entity.getX()), Mth.lerp(delta, entity.yOld, entity.getY()),
                 Mth.lerp(delta, entity.zOld, entity.getZ()));
@@ -90,9 +139,9 @@ public final class BodyBlood {
         ListTag[] groups = null;
         int count = 0;
         var skin = MARKS.get(entity.getId());
-        if (skin != null && !skin.isEmpty() && BloodOptions.BODY_BLOOD.get()) {
+        if (skin != null && !skin.marks.isEmpty() && BloodOptions.BODY_BLOOD.get()) {
             groups = new ListTag[1 + ARMOR_SLOTS.length];
-            groups[count++] = skin;
+            groups[count++] = skin.marks;
         }
         boolean armorBlood = BloodOptions.ARMOR_BLOOD.get();
         if (armorBlood) {
@@ -139,7 +188,9 @@ public final class BodyBlood {
                 Waist waist = part == Skeleton.BODY && surface.axis != 1 && !skeleton && !illager && !mark.getBoolean("Armor")
                         ? new Waist(surface, sampled, severed, leggings, boots)
                         : null;
-                drawStain(surface, waist, layer, mark, now, pixelStyle, showWounds, fades);
+                var neck = part == Skeleton.HEAD && skin != null && marks == skin.marks
+                        && !mark.getBoolean("Runoff") ? skin.neck(mark, pixelStyle, sampled, appearance, severed) : null;
+                drawStain(surface, waist, layer, mark, now, pixelStyle, showWounds, fades, neck);
             }
         }
     }
@@ -151,6 +202,11 @@ public final class BodyBlood {
 
     static void drawStain(Surface surface, Waist waist, Function<ResourceLocation, VertexConsumer> layer, CompoundTag mark, long now,
                           boolean pixelStyle, boolean showWounds, boolean fades) {
+        drawStain(surface, waist, layer, mark, now, pixelStyle, showWounds, fades, null);
+    }
+
+    static void drawStain(Surface surface, Waist waist, Function<ResourceLocation, VertexConsumer> layer, CompoundTag mark, long now,
+                          boolean pixelStyle, boolean showWounds, boolean fades, HeadTrail.Neck neck) {
         if (surface == null) return;
         // Keep continuous bleeding for droplets and pools. Skin pixels have a
         // single thin trail per wound, so never layer runoff deposits over them.
@@ -183,8 +239,8 @@ public final class BodyBlood {
         if (mark.contains("CutX") && !mark.getBoolean("Armor")) {
             var vertices = layer.apply(WHITE_TEXTURE);
             drawIncision(surface, vertices, mark, age, fresh, woundOpacity, pixelStyle);
-            if ((pixelSkin || !mark.contains("BleedFor")) && age >= PixelBlood.FLOW_START) {
-                drawFlow(surface, waist, vertices, PixelBlood.cells(kind), surface.stamp(seed, false), seed, age, fresh, true);
+            if (pixelSkin || neck != null || !mark.contains("BleedFor")) {
+                drawFlow(surface, waist, vertices, PixelBlood.cells(kind), surface.stamp(seed, false), seed, age, fresh, true, neck);
             }
             return;
         }
@@ -196,15 +252,17 @@ public final class BodyBlood {
             Stamp stamp = stroke == null ? surface.stamp(seed, pixelSkin && kind.equals("slash")) : surface.stamp(stroke);
             drawPixels(surface, waist, vertices, cells, stamp, age, fresh, woundOpacity, spread);
             if (wound && (pixelSkin || !mark.contains("BleedFor"))) {
-                drawFlow(surface, waist, vertices, cells, stamp, seed, age, fresh, true);
+                drawFlow(surface, waist, vertices, cells, stamp, seed, age, fresh, true, neck);
             }
         } else {
             float radius = Mth.clamp(mark.getFloat("Radius"), .5f, 3f) * (1 + Math.min(1, age / 100f) * .3f);
             drawDetailed(surface, waist, layer, wound, kind, seed, radius, fresh, woundOpacity, stroke);
-            if (wound && !mark.contains("BleedFor") && age >= PixelBlood.FLOW_START && PixelBlood.flowLength(seed) > 0) {
+            if (wound && (neck != null || !mark.contains("BleedFor")) && flows(neck, seed, age)) {
                 drawFlow(surface, waist, layer.apply(BLOOD_TEXTURE),
-                        stroke == null ? PixelBlood.cells(kind) : stroke.diagonal() ? PixelBlood.diagonalSlash(seed) : PixelBlood.skinCells(kind, seed),
-                        stroke == null ? surface.stamp(seed, false) : surface.stamp(stroke), seed, age, fresh, false);
+                        stroke != null && stroke.diagonal() ? PixelBlood.diagonalSlash(seed)
+                                : neck != null || stroke != null ? PixelBlood.skinCells(kind, seed) : PixelBlood.cells(kind),
+                        stroke == null ? surface.stamp(seed, neck != null && kind.equals("slash")) : surface.stamp(stroke),
+                        seed, age, fresh, false, neck);
             }
         }
     }
@@ -308,13 +366,26 @@ public final class BodyBlood {
         }
     }
 
+    private static boolean flows(HeadTrail.Neck neck, long seed, long age) {
+        // A head wound gets one narrow trail even when this seed would leave an ordinary stain dry.
+        return neck != null ? age >= HeadTrail.START : age >= PixelBlood.FLOW_START && PixelBlood.flowLength(seed) > 0;
+    }
+
     private static void drawFlow(Surface surface, Waist waist, VertexConsumer vertices, List<PixelBlood.Cell> cells, Stamp stamp, long seed,
-                                 long age, float fresh, boolean pixelStyle) {
-        if (age < PixelBlood.FLOW_START) return;
-        int length = PixelBlood.flowLength(seed);
-        if (length == 0) return;
-        PixelBlood.Flow flow = FLOWS.computeIfAbsent(seed, key -> new PixelBlood.Flow(length));
+                                 long age, float fresh, boolean pixelStyle, HeadTrail.Neck neck) {
+        if (!flows(neck, seed, age)) return;
+        PixelBlood.Flow flow = FLOWS.get(seed);
+        if (flow == null || (flow instanceof HeadTrail) != (neck != null)) {
+            int length = PixelBlood.flowLength(seed);
+            flow = neck == null ? new PixelBlood.Flow(length) : new HeadTrail(Math.max(3, length));
+            FLOWS.put(seed, flow);
+        }
         if (FLOWS.size() > MAX_FLOWS) FLOWS.remove(FLOWS.keySet().iterator().next());
+        float red = (.44f + .17f * fresh) * .87f;
+        if (flow instanceof HeadTrail head) {
+            head.draw(surface, neck, vertices, cells, stamp, age, red, pixelStyle);
+            return;
+        }
         double centerU = stamp.u, centerV = stamp.v;
         if (flow.due(age)) {
             PixelBlood.Height height = waist == null ? (u, v) -> {
@@ -323,7 +394,6 @@ public final class BodyBlood {
             } : waist.gravity(centerU, centerV);
             flow.advance(cells, stamp.rotation, age, height);
         }
-        float red = (.44f + .17f * fresh) * .87f;
         for (PixelBlood.Point point : flow.trail) {
             double u = centerU + point.u(), v = centerV + point.v();
             Surface target = pixelSurface(surface, waist, u, v);
@@ -548,7 +618,7 @@ public final class BodyBlood {
             return sign * (axis + 1);
         }
 
-        private static Surface onFace(LimbMesh.DecalPose pose, Vec3 origin, PoseStack.Pose matrices, int light, int part,
+        static Surface onFace(LimbMesh.DecalPose pose, Vec3 origin, PoseStack.Pose matrices, int light, int part,
                                       double[] min, double[] max, double[] point, int axis, int sign, double pad, float opacity) {
             point[axis] = (sign < 0 ? min[axis] - pad : max[axis] + pad) + sign * .018;
             var transform = pose.part(part);
@@ -612,10 +682,14 @@ public final class BodyBlood {
         }
 
         double texelWorldY(double x, double y) {
+            return texelCenter(x, y)[1];
+        }
+
+        double[] texelCenter(double x, double y) {
             double[] local = point.clone();
             local[u] = Math.min(texelU(x) + .5, max[u]);
             local[v] = Math.min(texelV(y) + .5, max[v]);
-            return world(local)[1];
+            return world(local);
         }
 
         private double texelU(double x) { return PixelBlood.texel(x + .5, min[u], max[u]); }

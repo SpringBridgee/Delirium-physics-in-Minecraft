@@ -1,5 +1,6 @@
 package dev.ragdoll.forge.body;
 
+import dev.ragdoll.forge.CompatOptions;
 import dev.ragdoll.forge.RagdollForge;
 import dev.ragdoll.forge.test.RagdollGameTests;
 import dev.ragdoll.forge.CorpseEquipmentOptions;
@@ -33,18 +34,56 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 @PrefixGameTestTemplate(false)
 public final class CorpseEquipmentGameTests {
     private static double previousChance;
-    private static dev.ragdoll.forge.CorpseEquipmentOptions.ExpiredEquipment previousExpiry;
     @net.minecraft.gametest.framework.BeforeBatch(batch="defaultBatch")
     public static void keepHandsForLootTests(net.minecraft.server.level.ServerLevel level) {
-        previousExpiry=dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.get();
         previousChance=dev.ragdoll.forge.CorpseEquipmentOptions.RELEASE_CHANCE.get();
         dev.ragdoll.forge.CorpseEquipmentOptions.RELEASE_CHANCE.set(0d);
-        dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(dev.ragdoll.forge.CorpseEquipmentOptions.ExpiredEquipment.DROP);
     }
     @net.minecraft.gametest.framework.AfterBatch(batch="defaultBatch")
     public static void restoreChance(net.minecraft.server.level.ServerLevel level) {
         dev.ragdoll.forge.CorpseEquipmentOptions.RELEASE_CHANCE.set(previousChance);
-        dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(previousExpiry);
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "ordinary_gun_grip")
+    public static void disabledGunPosesKeepHandDisarm(GameTestHelper h) throws Exception {
+        var setting = CompatOptions.Feature.GUN_POSES.value();
+        boolean previous = setting.get();
+        var mob = h.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 1));
+        var target = h.spawn(EntityType.ARMOR_STAND, new BlockPos(2, 1, 4));
+        try {
+            mob.setBaby(false);
+            mob.setLeftHanded(true);
+            mob.setTarget(target);
+            var rifle = RagdollGameTests.testGun("ak47");
+            mob.setItemInHand(InteractionHand.MAIN_HAND, rifle);
+            var origin = new double[]{mob.getX(), mob.getY(), mob.getZ()};
+            setting.set(true);
+            var raised = AnimationFrames.sample(mob, origin, 1);
+            h.assertTrue(BodyManager.rangedTarget(mob) != null, "gunner did not aim");
+            setting.set(false);
+            h.assertTrue(HumanoidGun.holding(mob) && BodyManager.rangedTarget(mob) == null,
+                    "gun recognition and pose selection must be independent");
+            h.assertTrue(!java.util.Arrays.deepEquals(raised, AnimationFrames.sample(mob, origin, 1)),
+                    "animated gunner kept the dedicated aim pose");
+            var body = BodyManager.ensure(mob, h.getLevel()).body;
+            double[] pose = body.renderState();
+            var held = HumanoidGun.held(mob, pose, false, true);
+            var grip = CorpseEquipment.grip(pose, Skeleton.L_LARM, true, body.size().part(Skeleton.L_LARM));
+            h.assertTrue(held != null && held.grip().distanceToSqr(grip) < 1e-8, "lost ordinary left grip");
+            BodyManager.captureGunRelease(mob, held, new Vec3(0, 0, 1), 3);
+            var release = BodyManager.gunRelease(mob);
+            h.assertTrue(release != null && release.impulse().z > 0, "lost projectile impulse");
+            LimbInjuries.hit(mob, Skeleton.L_LARM, .5f, -.7);
+            LimbInjuries.update(mob, body);
+            var drops = h.getLevel().getEntitiesOfClass(ItemEntity.class, mob.getBoundingBox().inflate(3),
+                    drop -> ItemStack.matches(drop.getItem(), rifle));
+            h.assertTrue(mob.getMainHandItem().isEmpty() && drops.size() == 1, "injured hand failed to drop one rifle");
+        } finally {
+            setting.set(previous);
+            mob.discard();
+            target.discard();
+        }
+        h.succeed();
     }
 
     @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "zombie_grip")
@@ -507,22 +546,44 @@ public final class CorpseEquipmentGameTests {
         });
     }
 
-    @GameTest(template="empty5x5",timeoutTicks=40)
+    @GameTest(template="empty5x5",timeoutTicks=40,batch="equipment_expiry_retry")
     public static void zeroChanceEquipmentPersistsAndUnclaimedItemsDropAtExpiry(GameTestHelper h) {
+        // A CLEAR test in the default batch also writes this setting. Keep the whole
+        // two-tick retry under one policy, including Forge's config reload callbacks.
+        var previous = CorpseEquipmentOptions.EXPIRED_EQUIPMENT.get();
+        var release = CorpseEquipmentOptions.RELEASE_CHANCE.get();
+        try {
+            CorpseEquipmentOptions.RELEASE_CHANCE.set(0d);
+            CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(CorpseEquipmentOptions.ExpiredEquipment.DROP);
+            checkEquipmentRetry(h);
+        } finally {
+            CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(previous);
+            CorpseEquipmentOptions.RELEASE_CHANCE.set(release);
+        }
+    }
+
+    private static void checkEquipmentRetry(GameTestHelper h) {
         var corpse=killEquipped(h,0);
         var saved=new CompoundTag();corpse.saveWithoutId(saved);corpse.discard();
         saved.putInt("CorpseAge",RagdollEntity.CORPSE_LIFETIME);
         var restored=RagdollForge.RAGDOLL.get().create(h.getLevel());
-        restored.load(saved);h.getLevel().addFreshEntity(restored);
+        restored.load(saved);
+        h.assertTrue(h.getLevel().addFreshEntity(restored), "saved corpse not admitted to the level");
         for(var slot:SLOTS)h.assertTrue(!restored.equipment(slot).isEmpty(),"saved equipment lost");
         var area=restored.getBoundingBox().inflate(4);
+        int[] rejected = {0};
         java.util.function.Consumer<net.minecraftforge.event.entity.EntityJoinLevelEvent> cancelDrop = event -> {
             if (event.getLevel() == h.getLevel() && event.getEntity() instanceof ItemEntity drop
-                    && drop.getItem().hasCustomHoverName() && area.contains(drop.position())) event.setCanceled(true);
+                    && drop.getItem().hasCustomHoverName() && area.contains(drop.position())) {
+                rejected[0]++;
+                event.setCanceled(true);
+            }
         };
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(cancelDrop);
         try {
             restored.tick();
+            h.assertTrue(rejected[0] == SLOTS.length, "expected six rejected spawns, got " + rejected[0]
+                    + " with expiry mode " + CorpseEquipmentOptions.EXPIRED_EQUIPMENT.get());
             h.assertTrue(!restored.isRemoved(), "a corpse with rejected equipment drops expired");
             for (var slot : SLOTS) h.assertTrue(!restored.equipment(slot).isEmpty(), "a rejected drop lost one slot");
         } finally {

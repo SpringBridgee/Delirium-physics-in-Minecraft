@@ -1,6 +1,7 @@
 package dev.ragdoll.forge.body;
 
 import dev.ragdoll.forge.BloodOptions;
+import dev.ragdoll.forge.CompatOptions;
 import dev.ragdoll.forge.RagdollForge;
 import dev.ragdoll.forge.net.Net;
 import dev.ragdoll.physics.Skeleton;
@@ -67,6 +68,18 @@ public final class BloodFlowGameTests {
     @GameTest(templateNamespace = "activeragdoll_bc", template = "empty5x5", batch = "blade_combo")
     public static void betterCombatSwordComboLeavesOppositeCutsThenAPuncture(GameTestHelper h) throws Exception {
         h.assertTrue(net.minecraftforge.fml.ModList.get().isLoaded("bettercombat"), "Missing integration for BloodFlowGameTests");
+        var cuts = CompatOptions.Feature.DIRECTIONAL_CUTS.value();
+        boolean saved = cuts.get();
+        try {
+            cuts.set(true);
+            checkSwordCombo(h);
+        } finally {
+            cuts.set(saved);
+        }
+        h.succeed();
+    }
+
+    private static void checkSwordCombo(GameTestHelper h) throws Exception {
         var level = h.getLevel();
         var player = h.makeMockPlayer();
         var target = h.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
@@ -100,8 +113,20 @@ public final class BloodFlowGameTests {
         combo.invoke(player, 1);
         h.assertTrue(CombatHit.from(swing).sweep().x > .99, "left-handed offhand did not reverse the mirror");
         player.setMainArm(net.minecraft.world.entity.HumanoidArm.RIGHT);
-        h.assertTrue(CombatHit.from(swing).sweep().x < -.99, "right-handed offhand did not mirror");
-        h.succeed();
+        var directed = CombatHit.from(swing);
+        h.assertTrue(directed.sweep().x < -.99, "right-handed offhand did not mirror");
+
+        CompatOptions.Feature.DIRECTIONAL_CUTS.value().set(false);
+        var plain = CombatHit.from(swing);
+        h.assertTrue(plain.sweep().lengthSqr() == 0 && plain.strike() == directed.strike()
+                        && Net.Burst.melee(plain.kind()) == Net.Burst.SLASH,
+                "disabling direction changed the strike or removed slash mist");
+        BodyManager.applyHit(target, body, swing, 2, .8);
+        var after = BloodMarks.data(target).getList("Marks", Tag.TAG_COMPOUND);
+        h.assertTrue(after.size() == 4 && !after.getCompound(3).contains("Sweep")
+                        && after.getCompound(3).getString("Kind").equals("slash")
+                        && java.util.Arrays.equals(a, after.getCompound(0).getByteArray("Sweep")),
+                "direction toggle changed a past mark or wrote a new directional slash");
     }
 
     @GameTest(templateNamespace = "activeragdoll_hyw_bc", template = "empty5x5", batch = "blade_militia")

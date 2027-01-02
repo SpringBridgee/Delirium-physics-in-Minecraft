@@ -23,7 +23,7 @@ import java.util.WeakHashMap;
 public final class BladePose implements PoseSource {
     private record Action(Net.Blade current, Net.Blade previous, Net.Impact impact) {}
     private record Stop(Net.Blade previous,long tick) {}
-    private record Interrupted(PoseSource pose,Vec3 direction,float length) implements PoseSource {
+    private record Interrupted(PoseSource pose,Vec3 direction,float length,float weight) implements PoseSource {
         @Override public BipedSize size() { return pose.size(); }
         @Override public void lerpPart(int bone,float delta,double[] t,Quaternionf q) {
             pose.lerpPart(bone,delta,t,q);
@@ -36,8 +36,12 @@ public final class BladePose implements PoseSource {
     private static boolean enabled;
     private final PoseSource base;
     private final DuelPose pose;
+    private final BladeMotion motion;
+    private final double age;
 
-    private BladePose(PoseSource base, DuelPose pose) {
+    BladePose(PoseSource base, DuelPose pose, BladeMotion motion, double age) {
+        this.motion = motion;
+        this.age = age;
         this.base=base;
         this.pose=pose;
     }
@@ -118,8 +122,11 @@ public final class BladePose implements PoseSource {
             direction.rotate(before.conjugate());
             float blend=(float)Math.min(1,age/3);
             var rotation=new Quaternionf().rotationTo(new Vector3f(0,0,-1),direction);
-            rotation.slerp(new Quaternionf(),blend*blend*(3-2*blend));
-            return new Interrupted(reacted,new Vec3(new Vector3f(0,0,-1).rotate(rotation).rotate(after)),old.path().length());
+            float release = blend * blend * (3 - 2 * blend);
+            rotation.slerp(new Quaternionf(), release);
+            float weight = dev.ragdoll.forge.CompatOptions.smoothTransitions() ? 1 - release : 1;
+            return new Interrupted(reacted, new Vec3(new Vector3f(0,0,-1).rotate(rotation).rotate(after)),
+                    old.path().length(), weight);
         }
         return impact.hit().react(base,delta,age);
     }
@@ -149,7 +156,8 @@ public final class BladePose implements PoseSource {
         var msg=action.current;
         var path=msg.path();
         double age=a.level().getGameTime()-msg.start()+delta;
-        if (age>=path.move().total || !a.isAlive() || ClientBodies.severed(a.getId())!=0) {
+        if (age>=path.move().total || !a.isAlive() || ClientBodies.severed(a.getId())!=0
+                || DuelWeapon.of(a.getMainHandItem().getItem()) == DuelWeapon.NONE) {
             actions.remove(a);
             return base;
         }
@@ -162,7 +170,7 @@ public final class BladePose implements PoseSource {
             base=new DuelPose(old.path(),held,base.size(),feet);
         }
         var frame=sample(a,action,feet,base.size(),age,delta);
-        return new BladePose(base,new DuelPose(path,frame,base.size(),feet));
+        return new BladePose(base, new DuelPose(path, frame, base.size(), feet), path.move(), age);
     }
 
     @Override public BipedSize size() { return base.size(); }
@@ -178,8 +186,32 @@ public final class BladePose implements PoseSource {
         q.slerp(rotation,(float)mix);
     }
 
+    PoseSource base() { return base; }
+    BladeMotion motion() { return motion; }
+    boolean committed() { return age >= motion.windup && age <= motion.end; }
+    float weaponWeight() { return base instanceof DuelPose ? 1 : (float) pose.frame.weight(); }
+
+    void edge(Vector3f out) {
+        var blade = pose.frame.blade();
+        out.set((float) (blade.tip().x - blade.hand().x), (float) (blade.tip().y - blade.hand().y),
+                (float) (blade.tip().z - blade.hand().z));
+        if (base instanceof DuelPose held && pose.frame.weight() < 1) {
+            var old = held.frame.blade();
+            float length = out.length();
+            out.lerp(old.tip().subtract(old.hand()).toVector3f(), 1 - (float) pose.frame.weight());
+            if (out.lengthSquared() > 1e-8f) out.normalize(length);
+        }
+    }
+
+    static float weaponMix(PoseSource source) {
+        if (source instanceof Interrupted stopped) return stopped.weight;
+        if (source instanceof CombatTransition transition) return transition.bladeWeight();
+        return 1;
+    }
+
     static boolean controlsWeapon(PoseSource source) {
-        return source instanceof BladePose || source instanceof Interrupted;
+        return source instanceof BladePose || source instanceof Interrupted
+                || source instanceof CombatTransition transition && transition.bladeWeight() > 0;
     }
 
     static boolean place(PoseSource source, PoseStack matrices, Vector3f grip, net.minecraft.world.item.Item item) {
@@ -187,6 +219,13 @@ public final class BladePose implements PoseSource {
         if (weapon == DuelWeapon.NONE) return false;
         if (source instanceof Interrupted stopped) {
             placeWeapon(matrices,grip,stopped.direction,stopped.length,weapon);
+            return true;
+        }
+        if (source instanceof CombatTransition transition) {
+            var direction = transition.edge();
+            float length = direction.length();
+            if (!(length > 0)) return false;
+            placeWeapon(matrices, grip, new Vec3(direction), length, weapon);
             return true;
         }
         if (!(source instanceof BladePose duel)) return false;

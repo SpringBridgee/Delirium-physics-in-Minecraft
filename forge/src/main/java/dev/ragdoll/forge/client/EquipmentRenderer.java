@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.ragdoll.entity.PoseSource;
+import dev.ragdoll.forge.CompatOptions;
 import dev.ragdoll.forge.body.HostTypes;
 import dev.ragdoll.forge.body.HumanoidGun;
 import dev.ragdoll.forge.body.ItemPhysics;
@@ -31,7 +32,9 @@ import net.minecraft.world.item.DyeableLeatherItem;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.armortrim.ArmorTrim;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 /** Draws worn equipment from the same interpolated pose as the body. */
 public final class EquipmentRenderer {
@@ -80,17 +83,18 @@ public final class EquipmentRenderer {
         try {
             if (living != null && (living.getMainArm() == HumanoidArm.LEFT) == left
                     && BladePose.controlsWeapon(pose)
-                    && BladePose.place(pose, poseStack, gripRelativeTo(pose, left, tickDelta, x, y, z), stack.getItem())) {
+                    && placeBlade(pose, living, stack, left, tickDelta, x, y, z, poseStack)) {
                 Minecraft.getInstance().getItemRenderer().renderStatic(living, stack, ItemDisplayContext.NONE, false,
                         poseStack, buffers, entity.level(), light, OverlayTexture.NO_OVERLAY, entity.getId());
                 return;
             }
             boolean gun = ItemPhysics.isTaczGun(stack);
-            if (gun && living instanceof net.minecraft.world.entity.Mob mob && (mob.getMainArm() == HumanoidArm.LEFT) == left
+            boolean gunPoses = CompatOptions.gunPoses();
+            if (gunPoses && gun && living instanceof net.minecraft.world.entity.Mob mob && (mob.getMainArm() == HumanoidArm.LEFT) == left
                     && mob.isAlive() && (ClientBodies.severed(mob.getId()) & 0x3c) == 0
                     && HumanoidGun.holding(mob)) {
                 placeTaczGun(pose, mob, left, tickDelta, x, y, z, poseStack);
-            } else if (living instanceof net.minecraft.world.entity.Mob mob && (mob.getMainArm() == HumanoidArm.LEFT) == left
+            } else if (gunPoses && living instanceof net.minecraft.world.entity.Mob mob && (mob.getMainArm() == HumanoidArm.LEFT) == left
                     && mob.isAlive() && mob.hurtTime == 0 && ClientBodies.severed(mob.getId()) == 0
                     && dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
                 placeRaisedGun(pose, left, tickDelta, x, y, z, poseStack);
@@ -103,6 +107,41 @@ public final class EquipmentRenderer {
         } finally {
             poseStack.popPose();
         }
+    }
+
+    private static boolean placeBlade(PoseSource pose, LivingEntity living, ItemStack stack, boolean left,
+                                      float delta, double x, double y, double z, PoseStack matrices) {
+        Vector3f grip = gripRelativeTo(pose, left, delta, x, y, z);
+        float weight = BladePose.weaponMix(pose);
+        if (weight >= 1)
+            return BladePose.place(pose, matrices, grip, stack.getItem());
+        // Only during a handoff: convert the authored third-person transform to the same
+        // display space as the server blade. Interpolate once and draw a single item.
+        PoseStack blade = new PoseStack();
+        if (!BladePose.place(pose, blade, grip, stack.getItem())) return false;
+        PoseStack held = new PoseStack();
+        placeHeldItem(pose, left, delta, x, y, z, held);
+        var model = Minecraft.getInstance().getItemRenderer().getModel(stack, living.level(), living,
+                living.getId() + (left ? 1 : 0));
+        model.applyTransform(left ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
+                held, left);
+        return blendWeapon(matrices, grip, held.last().pose(), blade.last().pose(), weight);
+    }
+
+    static boolean blendWeapon(PoseStack out, Vector3f grip, Matrix4f held, Matrix4f blade, float weight) {
+        if (!(held.determinant3x3() > 1e-8f && blade.determinant3x3() > 1e-8f)) return false;
+        Vector3f scale = held.getScale(new Vector3f()).lerp(blade.getScale(new Vector3f()), weight);
+        Quaternionf turn = held.getUnnormalizedRotation(new Quaternionf())
+                .slerp(blade.getUnnormalizedRotation(new Quaternionf()), weight).normalize();
+        // Interpolating the translation columns directly would orbit the handle around the hand.
+        Vector3f pivot = new Matrix4f(held).invert().transformPosition(new Vector3f(grip))
+                .lerp(new Matrix4f(blade).invert().transformPosition(new Vector3f(grip)), weight);
+        if (!pivot.isFinite() || !turn.isFinite() || !scale.isFinite()) return false;
+        out.translate(grip.x, grip.y, grip.z);
+        out.mulPose(turn);
+        out.scale(scale.x, scale.y, scale.z);
+        out.translate(-pivot.x, -pivot.y, -pivot.z);
+        return true;
     }
 
     // Keep the physical hand and its transforms. TaCZ skips the left model pass.
@@ -165,10 +204,15 @@ public final class EquipmentRenderer {
         placePart(pose, left ? Skeleton.L_LARM : Skeleton.R_LARM, tickDelta, x, y, z, poseStack);
         // Vanilla third-person grip in absolute biped model coordinates, following the forearm.
         poseStack.translate(left ? 6 / 16.0 : -6 / 16.0, 12 / 16.0, -2 / 16.0);
-        if (pose instanceof AttackPose attack) attack.orientWrist(poseStack, left);
+        CombatTransition.Grip grip = pose instanceof CombatTransition blend ? blend.grip(left) : null;
+        if (grip != null) poseStack.mulPose(grip.wrist);
+        else if (pose instanceof AttackPose attack) attack.orientWrist(poseStack, left);
         poseStack.mulPose(Axis.XP.rotationDegrees(-90));
         poseStack.mulPose(Axis.YP.rotationDegrees(180));
-        if (pose instanceof AttackPose attack) attack.itemTrack(poseStack, left);
+        if (grip != null) {
+            poseStack.translate(grip.offset.x / 16, grip.offset.y / 16, grip.offset.z / 16);
+            poseStack.mulPose(grip.item);
+        } else if (pose instanceof AttackPose attack) attack.itemTrack(poseStack, left);
     }
 
     private static void drawArmor(PoseSource pose, Entity entity, float tickDelta, double x, double y, double z,

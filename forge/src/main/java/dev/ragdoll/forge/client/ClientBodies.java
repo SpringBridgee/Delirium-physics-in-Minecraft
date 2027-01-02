@@ -1,12 +1,11 @@
 package dev.ragdoll.forge.client;
 
-import dev.ragdoll.entity.PoseSource;
+import dev.ragdoll.pose.PoseBuffer;
 import dev.ragdoll.forge.body.AnimationFrames;
 import dev.ragdoll.forge.entity.RagdollEntity;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import org.joml.Quaternionf;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -19,10 +18,9 @@ public final class ClientBodies {
     /** State may arrive before the entity's spawn packet. */
     private static final int SPAWN_GRACE_TICKS = 10;
 
-    public static final class Pose implements PoseSource {
-        final double[] net = new double[RagdollEntity.STATE_FLOATS];
-        final double[] cur = new double[RagdollEntity.STATE_FLOATS];
-        final double[] prev = new double[RagdollEntity.STATE_FLOATS];
+    public static final class Pose extends PoseBuffer {
+        private Pose(double[] first) { super(first); }
+
         int missingTicks;
         boolean combatAllowed;
         int shotAge = -1;
@@ -41,19 +39,11 @@ public final class ClientBodies {
             }
             lastSwingTime = swingTime;
         }
-
-        @Override
-        public void lerpPart(int part, float tickDelta, double[] tOut, Quaternionf qOut) {
-            int o = part * 7;
-            for (int i = 0; i < 3; i++) tOut[i] = prev[o + i] + (cur[o + i] - prev[o + i]) * tickDelta;
-            Quaternionf a = new Quaternionf((float) prev[o + 3], (float) prev[o + 4], (float) prev[o + 5], (float) prev[o + 6]);
-            Quaternionf b = new Quaternionf((float) cur[o + 3], (float) cur[o + 4], (float) cur[o + 5], (float) cur[o + 6]);
-            a.slerp(b, tickDelta, qOut);
-        }
     }
 
     private static final Map<Integer, Pose> POSES = new HashMap<>();
     private static final Map<Integer, AnimationFrames.Gait> GAITS = new HashMap<>();
+    private static final Map<Integer, Integer> SEVERED = new HashMap<>();
 
     static void receiveGait(int entityId, AnimationFrames.Gait gait) { GAITS.put(entityId, gait); }
     static AnimationFrames.Gait gait(int entityId) { return GAITS.get(entityId); }
@@ -61,12 +51,9 @@ public final class ClientBodies {
     public static void receive(int entityId, double[] state, boolean combatAllowed, int shotAge) {
         Pose p = POSES.get(entityId);
         if (p == null) {
-            p = new Pose();
-            System.arraycopy(state, 0, p.cur, 0, state.length);
-            System.arraycopy(state, 0, p.prev, 0, state.length);
+            p = new Pose(state);
             POSES.put(entityId, p);
-        }
-        System.arraycopy(state, 0, p.net, 0, state.length);
+        } else p.receive(state);
         p.combatAllowed = combatAllowed;
         p.shotAge = shotAge;
         p.freshCombatState = true;
@@ -85,12 +72,21 @@ public final class ClientBodies {
             Pose p = entry.getValue();
             Entity entity = level.getEntity(entry.getKey());
             if (entity == null) {
-                if (++p.missingTicks > SPAWN_GRACE_TICKS) it.remove();
+                if (++p.missingTicks > SPAWN_GRACE_TICKS) {
+                    it.remove();
+                    GAITS.remove(entry.getKey());
+                    SEVERED.remove(entry.getKey());
+                }
+                continue;
+            }
+            if (entity instanceof RagdollEntity corpse) {
+                // A sleeping corpse may never send a second packet. Never overwrite a newer direct update.
+                if (!corpse.hasState()) corpse.receiveState(p.latest(), severed(entry.getKey()));
+                it.remove();
                 continue;
             }
             p.missingTicks = 0;
-            System.arraycopy(p.cur, 0, p.prev, 0, p.cur.length);
-            System.arraycopy(p.net, 0, p.cur, 0, p.net.length);
+            p.advance();
             if (entity instanceof LivingEntity living) p.tickCombat(living);
         }
     }
@@ -106,7 +102,11 @@ public final class ClientBodies {
         GAITS.clear();
         SEVERED.clear();
     }
-    private static final Map<Integer,Integer> SEVERED=new HashMap<>();
-    public static int severed(int id){return SEVERED.getOrDefault(id,0);}
-    public static void setSevered(int id,int mask){if(mask==0)SEVERED.remove(id);else SEVERED.put(id,mask);}
+
+    public static int severed(int id) { return SEVERED.getOrDefault(id, 0); }
+
+    static void setSevered(int id, int mask) {
+        if (mask == 0) SEVERED.remove(id);
+        else SEVERED.put(id, mask);
+    }
 }

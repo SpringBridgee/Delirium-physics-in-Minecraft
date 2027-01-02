@@ -161,9 +161,8 @@ public final class NmSystem {
         long t0 = System.nanoTime();
         tuneResult = lib.nm_build_tune(build, 64);
         tuneMillis = (System.nanoTime() - t0) / 1_000_000;
-        // GTA IV's get-up animations exported from the player's game (tools/getup-export); our own
-        // keyframes when the file isn't there
-        clips = standalone ? null : GetUpClips.load(nmDir.resolve("getup.txt"));
+        var local = standalone ? null : GetUpClips.load(nmDir.resolve("getup.txt"));
+        clips = local != null ? local : GetUpClips.bundled();
     }
 
     private static boolean supportsDetachedContacts(NmLib lib) {
@@ -223,7 +222,7 @@ public final class NmSystem {
         return new FittedBody(build, scale, shapes, 1.0 / lib.nm_build_get_weight(build));
     }
 
-    /** GTA IV's get-up clips on our rig, or null. */
+    /** Optional local clips, otherwise the bundled CMU takes. Null uses procedural poses. */
     public final GetUpClips clips;
 
     /** nm_build_tune: how many of its 3 push tests the tuned body stands through (0-3). */

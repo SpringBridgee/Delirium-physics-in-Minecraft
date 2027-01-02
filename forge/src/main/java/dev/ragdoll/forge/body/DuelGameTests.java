@@ -488,8 +488,11 @@ public final class DuelGameTests {
     }
 
     private static void checkArrowFooting(GameTestHelper h, boolean armed, int punch) {
-        Zombie target = fighter(h, 3);
+        Zombie target = fighter(h, 2);
         if (!armed) target.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        // Align the head too. Otherwise vanilla turns the torso and the arrow can hit an arm instead.
+        target.setYHeadRot(180);
+        target.yHeadRotO = 180;
         // Keep vanilla movement and gravity running. A NoAI target hides the vertical impulse.
         target.goalSelector.removeAllGoals(goal -> true);
         target.targetSelector.removeAllGoals(goal -> true);
@@ -497,8 +500,8 @@ public final class DuelGameTests {
         target.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE).setBaseValue(0);
         var shooter = h.spawn(EntityType.SKELETON, new BlockPos(2, 1, 0));
         shooter.setNoAi(true);
-        h.runAfterDelay(5, () -> {
-            double floor = target.getY(), previousY = target.getDeltaMovement().y;
+        h.startSequence().thenExecuteAfter(5, () -> {
+            double floor = target.getY(), previousY = target.getDeltaMovement().y, startZ = target.getZ();
             var chest = BodyManager.drawnChest(target);
             var arrow = new net.minecraft.world.entity.projectile.Arrow(h.getLevel(), shooter);
             arrow.setPos(chest.x, chest.y, chest.z - 1.6);
@@ -511,18 +514,42 @@ public final class DuelGameTests {
             var velocity = target.getDeltaMovement();
             h.assertTrue(Math.abs(velocity.y - previousY) < 1e-5, "arrow lifted target " + velocity);
             h.assertTrue(velocity.z > .35 + .55 * punch, "lost horizontal knockback " + velocity);
-            var body = BodyManager.ensure(target, h.getLevel()).body;
+            var host = BodyManager.ensure(target, h.getLevel());
+            var body = host.body;
             double hips = body.hipsMc()[1];
+            var entry = Wounds.entry(body.renderState(), chest.add(0, 0, -1.6), chest, body.size());
+            h.assertTrue(entry != null && entry.part() == Skeleton.BODY, "arrow missed the chest");
             for (int i = 1; i <= 12; i++) {
                 int tick = i;
                 h.runAfterDelay(tick, () -> {
                     h.assertTrue(Math.abs(target.getY() - floor) < .01, "feet moved vertically at " + tick);
+                    h.assertTrue(BodyManager.hasBody(target) && BodyManager.ensure(target, h.getLevel()) == host,
+                            "arrow target lost its physical body at " + tick);
                     double rise = body.hipsMc()[1] - hips;
                     h.assertTrue(rise < .08 && rise > -.28, "pelvis jumped by " + rise + " at " + tick);
-                    if (tick == 12) h.succeed();
+                    if (tick == 12) {
+                        double retreat = Math.min(target.getZ(), body.hipsMc()[2]) - startZ;
+                        h.assertTrue(retreat > .75 + .5 * punch, "arrow did not drive a backstep " + retreat);
+                        double gap = handToWound(body.renderState(), entry);
+                        h.assertTrue(gap < .30, "no reach toward the moving arrow entry, hand distance " + gap);
+                    }
                 });
             }
+            h.runAfterDelay(30, () -> {
+                var pose = BodyManager.bloodPose(target);
+                h.assertTrue(pose != null && !host.reachingForWound() && handToWound(pose, entry) > .35,
+                        "hand stayed locked to the arrow wound");
+                h.succeed();
+            });
         });
+    }
+
+    /** Adult fixture. Measure the centres of the last three pixels of each forearm. */
+    private static double handToWound(double[] pose, Wounds.Entry entry) {
+        var wound = HostEnvironment.vector(Bleeding.world(pose, entry.part(), entry.local()));
+        var left = HostEnvironment.vector(Bleeding.world(pose, Skeleton.L_LARM, new double[]{-6.0 / 16, -10.5 / 16, 0}));
+        var right = HostEnvironment.vector(Bleeding.world(pose, Skeleton.R_LARM, new double[]{6.0 / 16, -10.5 / 16, 0}));
+        return Math.min(left.distanceTo(wound), right.distanceTo(wound));
     }
 
     @GameTest(template="empty5x5",timeoutTicks=120,batch="combatBalance")

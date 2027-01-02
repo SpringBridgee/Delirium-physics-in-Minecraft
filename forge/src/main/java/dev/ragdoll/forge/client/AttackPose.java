@@ -23,6 +23,8 @@ final class AttackPose implements PoseSource {
     private final Quaternionf[] rotation = new Quaternionf[L_LARM + 1];
     private final Quaternionf[] wrist = new Quaternionf[2];
     private final Frame frame;
+    final boolean active;
+    final Quaternionf chest = new Quaternionf();
 
     private static Vector3f shoulder(int side, Quaternionf turn) {
         return new Vector3f(side * 5, -10, 0).rotate(turn).add(0, 12, 0);
@@ -62,11 +64,15 @@ final class AttackPose implements PoseSource {
     }
 
     AttackPose(PoseSource base, float delta, Frame frame) {
+        this(base, delta, frame, true);
+    }
+
+    AttackPose(PoseSource base, float delta, Frame frame, boolean active) {
+        this.active = active;
         this.base = base;
         this.frame = frame;
         Vector3f right = frame.right.grip(-1), left = frame.left.grip(1);
         Quaternionf turn = fit(right, left, frame.torso);
-        Quaternionf chest = new Quaternionf();
         base.lerpPart(BODY, delta, position[BODY], chest);
         Quaternionf parent = new Quaternionf(chest).mul(frame.body);
         rotation[BODY] = new Quaternionf(parent).mul(basis(turn));
@@ -113,6 +119,18 @@ final class AttackPose implements PoseSource {
         Vector3f joint = new Vector3f((float) -p[0], (float) -p[1], (float) p[2]).mul((float) size().body / 16);
         Vector3f shift = new Vector3f(joint).rotate(rotation[parent]).sub(joint.rotate(rotation[part]));
         for (int i = 0; i < 3; i++) position[part][i] = position[parent][i] + shift.get(i);
+    }
+
+    boolean jumped(Quaternionf right, Quaternionf left) {
+        // Some soldier combos replace the clip without toggling their active flag.
+        return Math.abs(rotation[R_UARM].dot(right)) < .65f || Math.abs(rotation[L_UARM].dot(left)) < .65f;
+    }
+
+    void copyGrip(int index, CombatTransition.Grip out) {
+        Arm arm = index == 0 ? frame.right : frame.left;
+        out.wrist.set(wrist[index]);
+        out.offset.set(arm.itemOffset);
+        out.item.set(arm.itemRotation);
     }
 
     void orientWrist(PoseStack matrices, boolean left) {

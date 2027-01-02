@@ -100,6 +100,9 @@ final class PixelBlood {
         double worldY(int u, int v);
 
         default boolean connects(Point from, Point to) { return true; }
+        default void deposited(Point point) {}
+        default int stepTicks(int count) { return 13 + count * 8; }
+        default int retryUntil() { return FLOW_START + 30; }
     }
 
     static int flowLength(long seed) {
@@ -111,13 +114,18 @@ final class PixelBlood {
         return 8 + variation % 4;
     }
 
-    static final class Flow {
+    static class Flow {
         final List<Point> trail = new ArrayList<>();
         private final int limit;
-        private int nextTick = FLOW_START;
+        private int nextTick;
 
         Flow(int limit) {
+            this(limit, FLOW_START);
+        }
+
+        Flow(int limit, int firstTick) {
             this.limit = limit;
+            nextTick = firstTick;
         }
 
         void advance(List<Cell> spread, long seed, long age, Height height) {
@@ -139,11 +147,12 @@ final class PixelBlood {
                 }
                 if (next == null) {
                     // On a horizontal or clipped face, retry at most once per ten ticks during the fresh stage.
-                    nextTick = age < FLOW_START + 30 ? (int) age + 10 : Integer.MAX_VALUE;
+                    nextTick = age < height.retryUntil() ? (int) age + 10 : Integer.MAX_VALUE;
                     return;
                 }
                 trail.add(next);
-                nextTick += 13 + trail.size() * 8;
+                height.deposited(next);
+                nextTick += height.stepTicks(trail.size());
             }
         }
 

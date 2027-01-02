@@ -563,6 +563,22 @@ public final class McRig {
         return out;
     }
 
+    /** The lowest corner of the rotated skin boxes controls support. A human mocap
+     * skeleton has much smaller head and foot volumes than our block model. */
+    static void groundPose(double[][] bones, double floor, BipedSize size) {
+        double low = Double.POSITIVE_INFINITY;
+        for (int p = 0; p < PARTS; p++) {
+            double[] bone = bones[PART_BONE[p]], q = rotation(bone);
+            double[] up = M.rot(M.qConj(q), new double[]{0, 0, 1});
+            double extent = (Math.abs(up[0]) * (BOX_MAX[p][0] - BOX_MIN[p][0])
+                    + Math.abs(up[1]) * (BOX_MAX[p][2] - BOX_MIN[p][2])
+                    + Math.abs(up[2]) * (BOX_MAX[p][1] - BOX_MIN[p][1])) * size.part(p) / 32;
+            low = Math.min(low, partCenter(p, bone, q, size)[2] - extent);
+        }
+        double lift = floor - low / size.body;
+        for (var bone : bones) bone[2] += lift;
+    }
+
     /** Bone world frames from nm_rig_pose's output (local rotations + hips place). */
     public static double[][] fromRigPose(float[] out) {
         double[][] local = new double[BONES][];

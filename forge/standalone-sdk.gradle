@@ -159,10 +159,12 @@ def verifyPublicJar = tasks.register('verifyPublicJar') {
     doLast {
         new ZipFile(tasks.jar.archiveFile.get().asFile).withCloseable { zip ->
             readPublicSdk(zip)
-            def projectNotices = ['META-INF/LICENSE': file('../LICENSE'), 'META-INF/THIRD_PARTY.md': file('../THIRD_PARTY.md')]
-            projectNotices.each { name, source ->
-                if (zip.getInputStream(zip.getEntry(name)).withCloseable { !Arrays.equals(it.bytes, source.bytes) }) {
-                    throw new GradleException("Outdated public notice: ${name}")
+            def motion = 'data/activeragdoll/motion/getup.cmu'
+            def resources = ['META-INF/LICENSE': file('../LICENSE'), 'META-INF/THIRD_PARTY.md': file('../THIRD_PARTY.md'),
+                             (motion): file("../src/main/resources/$motion")]
+            resources.each { name, source ->
+                if (!zip.getEntry(name) || zip.getInputStream(zip.getEntry(name)).withCloseable { !Arrays.equals(it.bytes, source.bytes) }) {
+                    throw new GradleException("Missing or outdated public resource: ${name}")
                 }
             }
         }

@@ -1,5 +1,6 @@
 package dev.ragdoll.forge.body;
 
+import dev.ragdoll.forge.CompatOptions;
 import dev.ragdoll.nm.McRig;
 import dev.ragdoll.pose.M;
 import net.minecraft.util.Mth;
@@ -33,12 +34,12 @@ public final class AnimationCombat {
 
     static void apply(double[][] pose, LivingEntity entity, float delta, double bodyYaw, boolean swimming, double phase, boolean gunReady) {
         if (!(entity instanceof Mob mob) || !swimming && BodyManager.unarmedZombie(entity)) return;
-        boolean humanoidGun = HumanoidGun.holding(mob);
+        boolean humanoidGun = HumanoidGun.usesPose(mob);
         if (humanoidGun && swimming) {
             McRig.swimWithGun(pose, mob.getMainArm() == HumanoidArm.LEFT, phase);
             return;
         }
-        if (humanoidGun || dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
+        if (humanoidGun || CompatOptions.gunPoses() && dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
             var look = mob.getViewVector(delta);
             Long shot = SHOTS.get(entity);
             float age = shot == null ? -1 : mob.level().getGameTime() - shot + delta;

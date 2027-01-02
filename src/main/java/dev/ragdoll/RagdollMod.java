@@ -59,9 +59,7 @@ public class RagdollMod implements ModInitializer {
         dev.ragdoll.nm.NmSystem nm = BodyManager.nm();
         if (nm != null) LOG.info("Delirium Physics {} ready (GTA IV unlocked, body fitted, scale {}, {} ms). Rig check: {}",
                 nm.lib.nm_version(), nm.scale, (System.nanoTime() - t0) / 1_000_000, nm.rigReport());
-        if (nm != null) LOG.info("Get-up: {}", nm.clips != null
-                ? "GTA IV clips (get_up / get_up_back) from nm/getup.txt"
-                : "own keyframes (nm/getup.txt missing: run tools/getup-export on your GTA IV folder)");
+        if (nm != null) LOG.info("Get-up: {}", nm.clips != null ? nm.clips.description() : "built-in keyframes");
     }
 
     private static void onDeath(LivingEntity entity, DamageSource source) {

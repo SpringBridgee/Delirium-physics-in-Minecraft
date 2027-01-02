@@ -96,6 +96,9 @@ public interface NmLib extends Library {
     int nm_agent_set_override(Pointer a, String behaviour, String param, float value);
     int nm_agent_set_strength(Pointer a, float k);
     int nm_agent_keyframe(Pointer a, String mask, int on);
+    int NM_PARTIAL_OFF = 0, NM_PARTIAL_UPPER = 2;
+    int nm_agent_partial(Pointer a, int mode);
+    int nm_agent_partial_state(Pointer a);
     int nm_agent_hold(Pointer a, String mask, float stiffness, float damping, float opposeGravity);
     int nm_agent_follow(Pointer a, String mask, float weight);
 
@@ -132,6 +135,7 @@ public interface NmLib extends Library {
     int nm_agent_car_hit(Pointer a, Pointer w, float health, int agility, int playerDriver, float[] damage, int[] box);
     int nm_agent_take_static_impact(Pointer a, float health, int[] part, float[] out);
     int nm_agent_set_stick(Pointer a, int on, float x, float y, float camera);
+    int NM_XR_WINDMILL = 1, NM_XR_ARMS_OUT = 256;
     int nm_agent_set_reactions(Pointer a, int bits);
 
     int nm_rig_joints(int bones, int[] parents, float[] rest, int[] map, float[] joints);

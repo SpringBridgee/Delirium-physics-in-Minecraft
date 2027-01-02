@@ -2,7 +2,7 @@
 
 ## Active Ragdoll
 
-The Java mod, native additions and tools in this repository are licensed under [GNU GPL version 3 only](LICENSE) (GPL-3.0-only). The Forge 0.4.2 development build uses the [0.4.0 SDK sources](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.0/active-ragdoll-sdk-0.4.0-source.zip) with the [quadruped changes](native-patches/README.md). The archive supplies the patched Rust workspace, replacement data, Cargo lockfile and dependency notices.
+The Java mod, native additions and tools in this repository are licensed under [GNU GPL version 3 only](LICENSE) (GPL-3.0-only). Forge 0.4.3 uses the [0.4.0 SDK sources](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.0/active-ragdoll-sdk-0.4.0-source.zip) with the [quadruped changes](native-patches/README.md). The archive supplies the patched Rust workspace, replacement data, Cargo lockfile and dependency notices.
 
 The JAR includes the project licence at `META-INF/LICENSE` and these credits at `META-INF/THIRD_PARTY.md`. Under `META-INF/activeragdoll/` it carries `Delirium-LICENSE`, `no-game-LICENSE`, `no-game-README.md` and `rust-dependencies.txt` from the 0.4.0 Windows package.
 
@@ -14,12 +14,28 @@ The JAR includes the project licence at `META-INF/LICENSE` and these credits at 
 - [Rapier 3D 0.36.1](https://github.com/dimforge/rapier) by Dimforge, Apache-2.0, simulates item drops. Cargo resolves the rest of the Rust dependencies from the SDK lockfile.
 - The optional Forge exporter uses Delirium's data readers and PC export logic. The separate `tools/getup-export` tool uses the `delirium` and `delirium-data` crates to read local clips.
 
+## CMU get-up motions
+
+The standalone Forge JAR includes `data/activeragdoll/motion/getup.cmu` as a separate motion data resource. The [offline converter](tools/convert-getup.py) adapts six recordings from the [Carnegie Mellon University Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/) for the mod's humanoid rig.
+
+| Starting position | [Subject 140 trials](https://github.com/una-dinosauria/cmu-mocap/blob/09a07f54f3bbb58797325f009282d0b2048a2871/cmu-mocap-index-text.txt#L2729-L2739) |
+| --- | --- |
+| Face down | `140_01`, `140_02` |
+| On one side | `140_03`, `140_04` |
+| On the back | `140_08`, `140_09` |
+
+The inputs come from [Bruce Hahne's 2010 MotionBuilder BVH conversion](https://github.com/una-dinosauria/cmu-mocap/tree/09a07f54f3bbb58797325f009282d0b2048a2871/data/140). Hahne places [no additional restrictions](https://github.com/una-dinosauria/cmu-mocap/blob/09a07f54f3bbb58797325f009282d0b2048a2871/READMEFIRST.txt#L169-L183) on this conversion.
+
+[CMU's terms](https://mocap.cs.cmu.edu/) and [FAQ](https://mocap.cs.cmu.edu/faqs.php) allow copying, modification, redistribution and inclusion in commercial products. Direct resale of the motion data is prohibited, even in converted form. These terms apply to the motion data. The mod code and converter remain GPL-3.0-only.
+
+> The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
 ## Minecraft ecosystem
 
 - [Minecraft Forge](https://minecraftforge.net), LGPL-2.1, runs the Forge build.
 - [Fabric Loader and Fabric API](https://fabricmc.net), Apache-2.0, run the older Fabric build.
 - [JNA](https://github.com/java-native-access/jna), Apache-2.0 or LGPL-2.1, is supplied by Minecraft.
-- Timeless and Classics Zero (TACZ) and Hundred Years War are optional integrations. The distribution contains neither mod.
+- Better Combat, Better Mob Combat, Hundred Years War, Timeless and Classics Zero (TaCZ) and Mobs Use Gun TACZ are optional integrations. They are distributed separately. TaCZ provides the firearms. Mobs Use Gun TACZ can give mobs shooting AI. Active Ragdoll supplies compatible poses and hit reactions.
 
 ## Games and trademarks
 

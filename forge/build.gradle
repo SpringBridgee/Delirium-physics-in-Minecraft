@@ -93,6 +93,7 @@ dependencies {
 // Dedicated test namespaces keep optional integrations out of the vanilla count.
 if (project.hasProperty('combatBenchmark')) sourceSets.main.java.srcDir 'src/benchmark/java'
 processResources {
+    from('../src/main/resources') { include 'data/activeragdoll/motion/getup.cmu' }
     def suites = ['tacz', 'hyw', 'bc', 'hyw_bc']
     if (project.hasProperty('combatBenchmark')) suites.add('benchmark')
     suites.each { suite ->
@@ -164,12 +165,48 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 17
 }
 
-// Pure Forge geometry and networking tests can run without the native library.
+// Compile the actual shared source set with just its Java libraries. This also
+// catches accidental platform types in signatures, static imports and fully qualified names.
+def coreIsolation = tasks.register('verifyCoreIsolation', JavaCompile) {
+    group = 'verification'
+    description = 'Compile the shared rig, physics and pose code without Minecraft or Forge.'
+    source sourceSets.main.java.matching { exclude 'dev/ragdoll/forge/**' }
+    classpath = sourceSets.main.compileClasspath.filter { it.name ==~ /(joml|jna|slf4j-api)-[0-9].*\.jar/ }
+    destinationDirectory = layout.buildDirectory.dir('verification/core')
+    options.annotationProcessorPath = files()
+    options.compilerArgs.add('-proc:none')
+}
+tasks.named('check') { dependsOn coreIsolation }
+
+// Keep the ordinary test task platform independent. The Windows acceptance run also
+// exercises the shared native suite using Forge's already resolved SDK and classpath.
+def sharedTestDir = file('../src/test/java/dev/ragdoll/nm')
+sourceSets.test.java.srcDirs sharedTestDir, '../tools/testrunner'
+// The public source set deliberately excludes the private config installer.
+if (!privateConfig) sourceSets.test.java.exclude 'BundledConfigTest.java'
 dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'org.junit.platform:junit-platform-launcher'
 }
-test { useJUnitPlatform() }
+test {
+    useJUnitPlatform()
+    // Forge's own dev.ragdoll.nm tests still belong in the regular suite.
+    exclude fileTree(sharedTestDir).matching { include '**/*Test.java' }.files.collect {
+        "dev/ragdoll/nm/${it.name - '.java'}*.class".toString()
+    }
+}
+
+// JavaExec avoids the Java 17 Gradle worker's classpath encoding on non-ASCII paths.
+tasks.register('verifyPhysics', JavaExec) {
+    group = 'verification'
+    description = 'Run Forge and shared physics JUnit tests on Windows x64 in one JVM.'
+    dependsOn testClasses, coreIsolation
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.ragdoll.physics.Run'
+    args '--classpath', tasks.named('compileTestJava').get().destinationDirectory.get().asFile.absolutePath
+    environment 'ACTIVERAGDOLL_CONFIG', layout.buildDirectory.dir('physics-test/config').get().asFile.absolutePath
+    environment 'ACTIVERAGDOLL_TEST_CONFIG', layout.buildDirectory.dir('physics-test/forge').get().asFile.absolutePath
+}
 
 // Forge runs GameTests from the main classes/resources directories. Filter only the
 // archive so the development server still sees its tests and structure templates.

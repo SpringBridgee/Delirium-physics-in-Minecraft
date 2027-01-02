@@ -1,11 +1,13 @@
 package dev.ragdoll.forge.mixin;
 
 import dev.ragdoll.forge.body.BodyManager;
+import dev.ragdoll.forge.body.TerminalInjury;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -45,10 +47,27 @@ abstract class ZombieDamageMixin {
         }
     }
 
+    @Unique private float activeragdoll$beforeHealth;
+
+    @Inject(method = "actuallyHurt", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/LivingEntity;setHealth(F)V"))
+    private void activeragdoll$measureHealth(DamageSource source, float amount, CallbackInfo ci) {
+        activeragdoll$beforeHealth = ((LivingEntity) (Object) this).getHealth();
+    }
+
     @Inject(method = "actuallyHurt", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/LivingEntity;setHealth(F)V", shift = At.Shift.AFTER))
     private void activeragdoll$reactToHealthDamage(DamageSource source, float amount, CallbackInfo ci) {
-        if ((Object) this instanceof Mob zombie && BodyManager.isHost(zombie)) BodyManager.damageApplied(zombie, source, amount);
+        if ((Object) this instanceof Mob mob && BodyManager.isHost(mob)) {
+            TerminalInjury.hit(mob, source, activeragdoll$beforeHealth - mob.getHealth());
+            BodyManager.damageApplied(mob, source, amount);
+        }
+    }
+
+    @Inject(method = "checkTotemDeathProtection", at = @At("RETURN"))
+    private void activeragdoll$revived(DamageSource source, CallbackInfoReturnable<Boolean> cir) {
+        if (cir.getReturnValueZ() && (Object) this instanceof Mob mob && !mob.level().isClientSide)
+            TerminalInjury.clear(mob);
     }
 
     @Redirect(method = "hurt", at = @At(value = "INVOKE",

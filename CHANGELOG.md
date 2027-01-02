@@ -1,6 +1,95 @@
 # Changelog / 更新记录
 
-## Forge 1.20.1 v0.4.2 (Unreleased / 未发布)
+## Forge 1.20.1 v0.4.3
+
+[Download / 下载 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3/active-ragdoll-forge-0.4.3.jar) · [Installation / 安装说明](docs/install.md) · [SHA-256](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3/SHA256SUMS.txt)
+
+- Adult cows can lose their footing and recover. Humanoids choose from six get-up motions and can stagger through a light hit as they rise. Moving targets keep their arrow knockback.
+- Grab a limb with the gravity gun. Slash marks follow the swing, and wounds on the side or back of the head can leave trails down the shirt.
+- Preview the model from the pause menu. Tune Better Combat, Hundred Years War and TaCZ separately. Experimental melee contact is off by default.
+- Updated physics scheduling and pose synchronization. Replace the old JAR on every client and the server. Keep existing settings.
+
+- 成年牛也能失衡倒地、重新站起。人形生物根据倒姿选择六段起身动作之一，起身时受到轻击可以踉跄稳住。修复移动中箭后突然回到原位的问题。
+- 重力枪可抓住准星所指的肢体。挥砍会留下有方向的伤痕，侧头和后脑的血迹能顺着肩颈流到衣服上。
+- 暂停菜单新增模型预览和分类设置。Better Combat、《百年战争》和 TaCZ 可分别调整，实验性近战接触判定默认关闭。
+- 优化物理任务调度和姿态同步。升级时保留配置，同步更换服务端和所有客户端的 JAR。
+
+### Development history / 开发记录
+
+### Forge 1.20.1 v0.4.2.8
+
+- Wait for all native physics jobs before releasing a body after an error or interruption. Retain a corpse pose that arrives before the entity spawns.
+- Share client pose interpolation and reuse per-body scratch memory for contacts, turns and ropes. Simulation frequency, contact resolution and packet layout are unchanged.
+- Separate get-up motion, navigation recovery and terrain damage. Add a Windows physics test command and a build check for loader-independent code.
+
+- 修复并行物理任务异常或中断时可能提前释放物理体的问题。尸体姿态包先于实体抵达时，保留最新姿态。
+- 活体和尸体共用姿态插值，碰撞、转身和绳索计算复用各自物理体的临时内存。模拟频率、碰撞精度和网络格式保持不变。
+- 分离起身动作、寻路恢复和地形伤害逻辑。新增 Windows 物理测试命令和共享核心独立编译检查。
+
+### Forge 1.20.1 v0.4.2.7
+
+- Only Hundred Years War soldiers use the soldier gaze option. Zombies, skeletons and other mobs keep their physical head movement.
+- Head wounds can now leave a thin trail on the chest, sleeve or back even if the head tilts during a hit. A wet wound can resume flowing once the head comes back over the collar. Ground stains and blood mist are unchanged.
+- Living humanoids can return to physical balance before the final straight stance of the get-up animation. The transition uses the current pose and checks for support under a foot.
+
+- “士兵视线”只作用于百年战争士兵。僵尸、骷髅等生物的头部继续随物理姿势运动。
+- 头部伤口的细血迹可以流到前胸、肩袖或后背。受击时歪头导致血流中断，回正后仍可继续流到衣服上。地面血迹和血雾保持原样。
+- 人形生物起身接近尾声、脚下有支撑时，从当前姿势直接恢复物理平衡，跳过最后的立正动作。
+
+### Forge 1.20.1 v0.4.2.6
+
+- Humanoid limbs now share joint rotations across identical poses and transform each distinct point once per layer. Skin, clothing, armor and shadows keep their full geometry. Physics runs at the same rate.
+- Hundred Years War soldiers using Better Combat spear or pike thrusts can hit only their selected target in front of them. They must turn before hitting someone beside or behind them. Swing attacks retain their existing area of effect.
+
+- 人形生物四肢在姿势相同时复用关节旋转，每层模型的同一位置只计算一次。保留皮肤、衣物、护甲和阴影的完整细节，物理模拟频率不变。
+- 修复百年战争士兵用 Better Combat 长矛突刺时能同时刺中四周敌人的问题。每次突刺只判定正前方的锁定目标，攻击侧后方敌人需要先转身。普通挥砍保留原有范围。
+
+### Forge 1.20.1 v0.4.2.5
+
+- Standalone physics now picks from six CMU motion captures for getting up face down, face up or on either side. A humanoid with a foot under its weight can keep pushing up through a light hit, then stagger and regain balance. Heavy hits can still knock it down.
+- Fixed a sudden forward jump when a pursuing humanoid resumed walking after an arrow hit, including hits from bows with Punch.
+- Wet wounds on the sides and back of the head now leave visible trails on the shoulders or back. Ground stains and blood mist are unchanged.
+
+- 独立版接入六段 CMU 起身动捕。人形生物会根据俯卧、仰卧或左右侧卧姿势选择动作。起身途中脚下有支撑时，受到轻击可以继续蹬地、踉跄找回平衡。重击仍能将其打倒。
+- 修复追击中的人形生物中箭后，恢复行走时突然向前跳回的问题，包括带「冲击」附魔的弓射出的箭。
+- 头部左右两侧和后脑的新鲜伤口会在肩头或后背留下可见的流痕。地面血迹和血雾保持不变。
+
+### Forge 1.20.1 v0.4.2.4
+
+- Bleeding out now takes 15 seconds, up from 6. The health threshold and chance stay the same. The drain remains silent and causes no hurt flash.
+- A wet head wound can leave a thin trail across the collar and onto the chest, shoulder or back. Once on the torso, the stain stays in place as the head turns.
+- With limb injuries enabled, wounded arms and legs lose some physical joint strength and regain it as they heal. This causes no extra damage.
+
+- 倒地挣扎的失血时间从 6 秒延长到 15 秒。触发血量和概率不变，持续失血仍然没有受伤音效和红闪。
+- 头部伤口的血迹可以沿着下巴或脸侧流过领口，延伸到前胸、肩侧或后背。转头时，已经留在躯干上的血迹会留在原处。
+- 开启「肢体受伤」后，受伤侧的手臂和腿会暂时失去部分关节力量，随后逐渐恢复。这个效果不会额外扣血。
+
+### Forge 1.20.1 v0.4.2.3
+
+- Grounded arrow hits now carry the body backwards through its first balance step. An approaching zombie can step back and cover the wound without bouncing upwards.
+- When a hit drops a living humanoid below 25% health, it has a 35% chance to collapse, reach for the wound and bleed out over six seconds. Skeletons are excluded. The drain causes no hurt sound or red flash. A totem can still save the mob.
+- Native upper-body physics now guides reaching, pursuit, weapon stances and aiming while the legs balance. Hard collisions can trigger a stumble, a wall reaction or a fall over a low edge.
+
+- 修复站姿重置抵消箭矢击退的问题。迎面走来的僵尸中箭后也能后退、捂住伤口，避免额外向上弹起。
+- 受支持的非骷髅人形生物受创后，血量从至少 25% 降至 25% 以下时，有 35% 概率倒地捂伤，在 6 秒内失血死亡。每次跨过阈值只判定一次。持续失血不会产生受伤音效或红闪，不死图腾仍可生效。
+- 追击、伸手、持械备战和瞄准时引入原生半身物理，双腿继续自主平衡。强烈碰撞可能引发踉跄、撞墙防护或沿矮墙翻跌。
+
+### Forge 1.20.1 v0.4.2.2
+
+- The **Mods** tab now groups seven switches by integration. All seven default to on. Each client controls weapon poses and melee blending. The server controls the other five settings.
+- The new **Mob gun poses** switch controls how humanoids carry, aim and swim with TaCZ guns. Turning it off restores the regular grip. Mobs can still fire, take damage and drop a gun when a hand is injured. TaCZ supplies the guns. Mobs Use Gun TACZ can teach mobs to use them.
+- Standing humanoids can reach for a torso wound again after an arrow hit. They keep horizontal knockback without the extra upward bounce, including with Punch.
+
+- 「模组兼容」按 Better Combat 与 Better Mob Combat、百年战争、TaCZ 与 Mobs Use Gun TACZ、通用设置分为四组。七项开关默认开启。各客户端可调整「武器动作」和「近战动作平滑」，其余五项由服务端控制。
+- 新增「人形生物持枪动作」，控制持枪、瞄准和游泳时的托枪姿势。关闭后使用普通持物动作，保留开火、枪伤和手部受伤掉枪。TaCZ 提供枪械，搭配 Mobs Use Gun TACZ 可让生物主动开火。
+- 站稳的人形生物被箭射中躯干后，能再次伸手捂住伤口。普通箭和带「冲击」附魔的弓射出的箭都保留水平击退，避免额外向上弹起。
+
+### Forge 1.20.1 v0.4.2.1
+
+- **Mods** now has six switches for weapon poses, smooth melee transitions, slash direction, extra spear knockback, soldier gaze and TaCZ hit reactions. All six default to on. Hundred Years War soldiers slow down at melee range and keep stepping through a hit. The attack no longer pushes the attacker’s chest forward.
+- 「模组兼容」新增六个独立开关，默认开启，涵盖武器动作、近战动作平滑、挥砍血迹方向、长矛追加击退、士兵视线和 TaCZ 分枪种受击。百年战争士兵接近对手时改用小步，持械命中后能继续调整脚步，减少出手时向前摔倒的情况。
+
+### Forge 1.20.1 v0.4.2
 
 - [#45](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/pull/45) adds experimental weapon contact, parries and counterattacks. Enable **Motion → Melee contact** in a world or set `meleeContact = true` in `serverconfig/activeragdoll-animation-server.toml`. It defaults to off. Grounded mobs keep horizontal arrow knockback without the extra lift in either mode. Update modded clients and servers together.
 - [#45](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/pull/45) 新增按武器轨迹判定命中、招架和反击的实验功能，默认关闭。进入存档后在「物理与动作 → 近战接触判定」中开启，专用服务器可在存档的 `serverconfig/activeragdoll-animation-server.toml` 中设置 `meleeContact = true`。两种模式下，站在地面上的生物中箭时都保留水平击退，去掉额外的向上弹跳。联机时请一同更新模组客户端和服务端。
@@ -13,7 +102,7 @@
 - 同一批枪击或撞击产生的多处伤口只同步一次。绘制时复用肢体姿态，跳过完全透明的皮肤血迹。专用服务器统一决定掉落物碰撞形状。联机时请一同更新服务端和客户端。
 - Better Combat 的锤、钉锤等钝器即使使用挥剑动画，也保留钝击反馈。单头牛初始化失败不再导致所有牛停用物理。人形在平地接近寻路终点时提前收步，减少上完台阶后急停前扑。
 
-## Forge 1.20.1 v0.4.1.8 (Unreleased / 未发布)
+### Forge 1.20.1 v0.4.1.8
 
 - Supported humanoids now carry, aim and swim with TaCZ guns. With limb injuries enabled, a wrist or hand hit can disarm a rifle carrier. A pistol only requires the trigger hand. Hundred Years War soldiers keep their rifles level when they stop pursuing but continue aiming.
 - 受支持的人形生物持 TaCZ 枪械时会举枪瞄准，游泳时单手托枪。启用肢体受伤后，击伤手腕或手掌可让步枪脱手，手枪则需要击伤握枪手。《百年战争》士兵停追后继续瞄准时，枪口不再下压。
@@ -23,7 +112,7 @@
 - Physical cows now push off through their legs. Walking uses staggered steps and faster movement pairs diagonal legs. The visible hooves swing about the actual shoulder and hip pivots. Hits interrupt the stride immediately.
 - 修复成年普通牛移动时身体滑行、前腿前伸和四蹄高频抖动的问题。慢走时四蹄错开迈步，跑动时对角交替。蹄子相对各自的肩、髋关节前后摆动，受击时立即中断迈步。
 
-## Forge 1.20.1 v0.4.1.7 (Unreleased / 未发布)
+### Forge 1.20.1 v0.4.1.7
 
 - Adult cows use the Delirium Playroom farm cow and its 26-part quadruped controller. Navigation requests a direction and speed. The physical body moves the host and remains interactive after death.
 - The client smooths successive poses at render time. Arrows and picking follow the same interpolated limbs. Hard turns and uneven terrain remain experimental.
@@ -32,24 +121,24 @@
 - 客户端平滑显示连续姿势，箭矢和瞄准判定跟随同一套关节。急转和复杂地形仍在测试中。
 - 牛的伤口和血迹跟随命中部位，死亡后保留，尸体再次受击也会出血。沿用现有血液设置。
 
-## Forge 1.20.1 v0.4.1.6 (Unreleased / 未发布)
+### Forge 1.20.1 v0.4.1.6
 
 - Adult cows keep a physical body in simulation range when animated locomotion is disabled. Hooves seek support on block shapes. Impacts interrupt the stride and reduce traction during recovery.
 - Arrows attach to the part they hit and stay through recovery and death. Players can shove cows, strike a corpse, or shoot it with arrows and TACZ rounds.
 - 关闭动画行走时，模拟范围内的成年普通牛持续使用四足物理。牛蹄根据方块碰撞形状选择落点，受击时腿部会卸力，再逐步恢复支撑。
 - 普通箭矢随命中部位移动，恢复和死亡时保留。玩家可以撞动活牛或尸体，倒地后也可继续近战击打、射箭或用 TACZ 射击。
 
-## Forge 1.20.1 v0.4.1.5 (Unreleased / 未发布)
+### Forge 1.20.1 v0.4.1.5
 
 - Adult cows bend their front knees and hind hocks as they walk. Impacts drive a separate four-legged simulation with block contacts, recovery and a temporary physical body on death. Vanilla AI and loot remain in control. Calves and mooshrooms are unchanged.
 - 成年普通牛走路时会弯曲前腿腕关节和后腿跗关节。受击后启用独立的四足物理模拟，可与方块碰撞、恢复站姿，死亡后短暂保留物理尸体。保留原版 AI 和掉落，小牛与哞菇不变。
 
-## Forge 1.20.1 v0.4.1.4 (Unreleased / 未发布)
+### Forge 1.20.1 v0.4.1.4
 
 - New configurations use automatic pickup again. Right Click applies only to drops under physics simulation. Other items retain vanilla pickup and no longer intercept Use. Existing pickup settings are preserved.
 - 新配置恢复默认自动拾取。开启右键拾取后，只有参与物理模拟的掉落物需要右键。普通掉落物沿用原版自动拾取，也不再拦截右键操作。已有拾取设置保持不变。
 
-## Forge 1.20.1 v0.4.1.3 (Unreleased / 未发布)
+### Forge 1.20.1 v0.4.1.3
 
 - Armed Hundred Years War and Better Mob Combat humanoids now aim for the exposed upper body. A swing shifts weight once, with less forward impulse when the attacker is already advancing or in close contact.
 - Better Combat spear thrusts give upright targets a short horizontal push. Ordinary player melee, damage, and the original reach checks are unchanged.
@@ -61,7 +150,7 @@
 - 物理行走时看向前方，近战跟随对手。受击、失衡和起身时交还物理控制。
 - 修正重力枪左右手持枪方向。抓取时由准星命中的肢体受力，身体可自然下垂和摆动。
 
-## Forge 1.20.1 v0.4.1.2 (Unreleased / 未发布)
+### Forge 1.20.1 v0.4.1.2
 
 - Interrupted melee attacks during physical recovery, including queued Hundred Years War and Better Mob Combat swings. Projectiles already in flight keep their original damage.
 - Added optional Player Animator arm and held-item tracks for Better Combat mobs and Hundred Years War soldiers. The rig keeps its segmented elbows and physical lower body.
@@ -71,7 +160,7 @@
 - 可选接入 Better Combat 生物和百年战争士兵的手臂与持物动作，保留分段手肘和下肢物理。
 - 跳过 Oculus/Iris 阴影通道中的重复血迹绘制，正常画面的地面血迹、血滴和血雾保持原样。
 
-## Forge 1.20.1 v0.4.1.1 (Unreleased / 未发布)
+### Forge 1.20.1 v0.4.1.1
 
 - Pixel-style skin wounds use the 0.3.3 pattern and thin trails again, with 25% more base wound pixels on average. Continuous bleeding no longer paints overlapping wet patches on pixel-style skin. Armor, mist, splashes and ground and water effects retain their existing rendering.
 - New configurations use the shared PIXEL blood style, slim skeleton projectile hitboxes and right-click pickup. Explosions and severe impacts can sever limbs by default. Blades remain off. Existing settings are preserved.

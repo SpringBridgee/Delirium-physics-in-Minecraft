@@ -1,20 +1,22 @@
 # Delirium SDK for Active Ragdoll
 
-## Forge 0.4.2 SDK inputs
+## Forge 0.4.3 SDK inputs
 
-A first build of this development branch needs the farm cow controller. [Rebuild it from source](#rebuild-the-farm-cow-sdk) unless you have a compatible Forge JAR. The 0.4.1 release predates this controller. The Gradle project never copies an entire input archive into the output.
+A first build of this branch needs the farm cow controller. [Rebuild it from source](#rebuild-the-farm-cow-sdk) unless you have a compatible Forge JAR. The 0.4.1 release predates this controller. The Gradle project never copies an entire input archive into the output.
 
 ### Reuse a public Forge JAR
 
 Keep the source JAR outside the checkout's build directory. From the repository root, run the following with the normal [development environment](../docs/dev.md#setup) and cached Gradle dependencies.
 
 ```powershell
-.\tools\build-forge.ps1 -AssembleOnly -Offline -CowSdkJar 'C:\sdk\active-ragdoll-forge-0.4.2.jar'
+.\tools\build-forge.ps1 -AssembleOnly -Offline -CowSdkJar 'C:\sdk\active-ragdoll-forge-0.4.3.jar'
 ```
 
 The Gradle equivalent is `-PcowSdkJar=<absolute-path>`. This route needs no original 0.4.0 ZIP. The input must pass the public archive checks. Gradle reads only the pinned DLL and four SDK notices. It verifies each by SHA-256 and takes project notices from the current checkout. Never use a private build or a game configuration folder.
 
 ### Rebuild the farm cow SDK
+
+The [0.4.3 SDK source archive](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3/active-ragdoll-sdk-0.4.3-source.zip) includes the cow changes. Follow the README inside for a direct build. The following steps reproduce the sources from the earlier base.
 
 This version adds PVCPC's Playroom farm cow to the standalone SDK. Use a clean copy of the patched 0.4.0 SDK source package described below and a separate checkout of [Delirium 0.9.3](https://github.com/SpringBridgee/delirium-physics/tree/c110e0ebb47d6abcd203e2e8eb0ba3009a8336b6). Set `$sdk` and `$upstream` to those two directories. From this repository, run the extraction before building the SDK with the same Rust settings as 0.4.0.
 

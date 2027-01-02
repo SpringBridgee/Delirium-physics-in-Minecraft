@@ -66,9 +66,9 @@ public final class ClientNet {
     }
 
     public static void state(int id, double[] state, boolean combatAllowed, int shotAge, int severed) {
-        ClientBodies.setSevered(id,severed);
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
+        ClientBodies.setSevered(id, severed);
         Entity e = mc.level.getEntity(id);
         if (e instanceof RagdollEntity r) r.receiveState(state, severed);   // corpse
         else ClientBodies.receive(id, state, combatAllowed, shotAge);  // living body, possibly before spawn
