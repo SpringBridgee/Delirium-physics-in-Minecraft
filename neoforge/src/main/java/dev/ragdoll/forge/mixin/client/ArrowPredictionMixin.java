@@ -17,7 +17,9 @@ abstract class ArrowPredictionMixin {
         // The server sweeps the physical parts. Predicting a hit on the old box makes vanilla
         // call hurt() on the client, where it returns false and reverses the arrow.
         if (((AbstractArrow) (Object) this).level().isClientSide
-                && (target instanceof RagdollEntity || ClientBodies.get(target.getId()) != null || BodyManager.isAnimatedHost(target))) {
+                && (target instanceof RagdollEntity || target instanceof dev.ragdoll.forge.entity.CowBodyEntity
+                || dev.ragdoll.forge.entity.CowBodyEntity.attached(target) != null
+                || ClientBodies.get(target.getId()) != null || BodyManager.isAnimatedHost(target))) {
             cir.setReturnValue(false);
         }
     }

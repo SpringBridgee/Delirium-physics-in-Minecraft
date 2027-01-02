@@ -18,7 +18,7 @@ public final class CorpseEquipmentOptions {
                 .defineInRange("heldItemReleaseChance", .92, 0, 1);
         PHYSICAL_DROPS = builder.comment("Simulate equipment released by ragdolls, or all dropped items.")
                 .defineEnum("physicalDrops", PhysicalDrops.RAGDOLL);
-        PICKUP = builder.comment("Collect items by touch, or by looking at an item and pressing Use.")
+        PICKUP = builder.comment("Collect physical drops by touch or by aiming and pressing Use. Other items keep vanilla pickup.")
                 .defineEnum("pickup", Pickup.AUTOMATIC);
         EXPIRED_EQUIPMENT = builder.comment("What remains on a corpse when it expires: clear it with the corpse, or drop it.")
                 .defineEnum("expiredEquipment", ExpiredEquipment.CLEAR);

@@ -1,7 +1,9 @@
 package dev.ragdoll.forge.mixin;
 
-import dev.ragdoll.forge.body.BodyManager;
+import dev.ragdoll.forge.body.Duels;
 import dev.ragdoll.forge.compat.HundredYearsWar;
+import net.minecraft.world.damagesource.DamageSource;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import org.spongepowered.asm.mixin.Mixin;
@@ -9,21 +11,22 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Pseudo
 @Mixin(targets = "ydmsama.hundred_years_war.main.entity.entities.BaseCombatEntity", remap = false)
 abstract class SoldierTargetMixin {
-    // HYW 0.8.1 overrides maxUpStep(), bypassing the vanilla step-height attribute.
-    // Only offer full steps while physics drives an active path. Keep its idle edge
-    // guard and any larger commanded step height intact.
-    @Inject(method = "maxUpStep", at = @At("RETURN"), cancellable = true, require = 0)
-    private void activeragdoll$physicalStep(CallbackInfoReturnable<Float> result) {
-        Mob soldier = (Mob) (Object) this;
-        if (result.getReturnValueF() > 0 && result.getReturnValueF() < 1
-                && BodyManager.usesPhysicalWalking(soldier) && !soldier.getNavigation().isDone()) {
-            result.setReturnValue(1.0f);
-        }
+    // HYW has an independent leap on incoming damage and a retreat goal between attacks.
+    @Inject(method = "shouldTryDodge", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
+    private void activeragdoll$meetBlade(DamageSource source, CallbackInfoReturnable<Boolean> cir) {
+        Mob soldier=(Mob)(Object)this;
+        if (source.getDirectEntity() instanceof LivingEntity attacker && source.getEntity()==attacker
+                && Duels.closeMelee(soldier,attacker)) cir.setReturnValue(false);
+    }
+
+    @Inject(method = "shouldRetreatFromTarget", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
+    private void activeragdoll$holdLine(CallbackInfoReturnable<Boolean> cir) {
+        Mob soldier=(Mob)(Object)this;
+        if (Duels.closeMelee(soldier,HundredYearsWar.target(soldier))) cir.setReturnValue(false);
     }
 
     @Inject(method = "setHywTarget", at = @At("RETURN"), remap = false, require = 0)

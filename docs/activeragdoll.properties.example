@@ -1,4 +1,4 @@
-# NeoForge 0.4.1. Optional. Copy as config/activeragdoll/activeragdoll.properties.
+# NeoForge 0.4.3. Optional. Copy as config/activeragdoll/activeragdoll.properties.
 # Restart Minecraft or the server after changing profiles.
 # The public NeoForge JAR includes the SDK and ignores older library= settings.
 # auto keeps a complete local export and uses standalone on a fresh install.

@@ -9,7 +9,8 @@ public final class BloodOptions {
     public static final ModConfigSpec CLIENT, SERVER;
     public static final ModConfigSpec.BooleanValue GROUND_BLOOD, BLOOD_MIST, SUBTLE_BLOOD_MIST, BODY_BLOOD, ARMOR_BLOOD, WOUNDS, HURT_RED_TINT, NEARBY_SPLASHES;
     public static final ModConfigSpec.EnumValue<Style> STYLE;
-    public static final ModConfigSpec.IntValue SPLASH_BUDGET;
+    public static final ModConfigSpec.IntValue SPLASH_BUDGET, SKIN_OPACITY;
+    public static final ModConfigSpec.BooleanValue PAUSE_SHORTCUT;
     public static final ModConfigSpec.BooleanValue CONTINUOUS_BLEEDING;
     public static final ModConfigSpec.BooleanValue SKELETON_BLOOD, WATER_BLOOD;
 
@@ -26,7 +27,11 @@ public final class BloodOptions {
         WOUNDS = client.define("woundTextures", true);
         HURT_RED_TINT = client.comment("Tint ragdoll entities red when they take damage.").define("hurtRedTint", true);
         STYLE = client.comment("Blood, armor stains and wound appearance. PIXEL uses blocky marks with gradual wound spreading.")
-                .defineEnum("bloodStyle", Style.DETAILED);
+                .defineEnum("bloodStyle", Style.PIXEL);
+        SKIN_OPACITY = client.comment("Opacity multiplier for blood on humanoid skin, in percent. Does not affect armor or particles.")
+                .defineInRange("skinBloodOpacity", 100, 0, 100);
+        PAUSE_SHORTCUT = client.comment("Show a shortcut next to Options in the pause menu.")
+                .define("pauseMenuShortcut", true);
         CLIENT = client.build();
 
         var server = new ModConfigSpec.Builder();

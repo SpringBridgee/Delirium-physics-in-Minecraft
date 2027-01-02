@@ -1,6 +1,7 @@
 package dev.ragdoll.forge.mixin;
 
 import dev.ragdoll.forge.body.BodyManager;
+import dev.ragdoll.forge.body.Duels;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -25,11 +26,16 @@ abstract class MobMeleeAttackMixin {
 
     @Inject(method = "doHurtTarget", at = @At("HEAD"), cancellable = true)
     private void activeragdoll$requireUsableArm(Entity target, CallbackInfoReturnable<Boolean> cir) {
-        if (dev.ragdoll.forge.body.LimbInjuries.blocksMelee((Mob)(Object)this)) cir.setReturnValue(false);
+        Mob mob = (Mob) (Object) this;
+        if (BodyManager.isRecoveringFromHit(mob) || dev.ragdoll.forge.body.LimbInjuries.blocksMelee(mob)
+                || Duels.request(mob, target)) {
+            cir.setReturnValue(false);
+        }
     }
 
     @Inject(method = "doHurtTarget", at = @At("RETURN"))
     private void activeragdoll$playPhysicalStrike(Entity target, CallbackInfoReturnable<Boolean> cir) {
-        if (cir.getReturnValueZ()) BodyManager.meleeAttack((Mob) (Object) this, target);
+        Mob mob = (Mob)(Object)this;
+        if (cir.getReturnValueZ() && !Duels.applying(mob,target)) BodyManager.meleeAttack(mob, target);
     }
 }

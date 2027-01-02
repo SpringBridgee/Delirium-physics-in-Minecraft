@@ -1,5 +1,6 @@
 package dev.ragdoll.forge.body;
 
+import dev.ragdoll.forge.CompatOptions;
 import dev.ragdoll.forge.RagdollForge;
 import dev.ragdoll.forge.compat.Tacz;
 import net.minecraft.gametest.framework.GameTest;
@@ -54,6 +55,23 @@ public final class GunHitGameTests {
         helper.assertTrue(batches.get(1).profile() == SHOTGUN && batches.get(1).pellets().size() == 2
                 && batches.get(1).damage() == 10 && batches.get(2).damage() == 7 && batches.get(3).damage() == 8,
                 "shotgun pellets did not group by shooter and gun");
+
+        var profiles = CompatOptions.Feature.GUN_PROFILES.value();
+        boolean saved = profiles.get();
+        try {
+            profiles.set(false);
+            var generic = AK.forImpact();
+            helper.assertTrue(generic.id().equals(AK.id()) && generic.profile().type().equals("other")
+                            && generic.profile().pushFor(8) != RIFLE.pushFor(8),
+                    "disabled rifle lost its identity or still used its own impulse");
+            helper.assertTrue(FIRST_SHOTGUN.forImpact() == FIRST_SHOTGUN,
+                    "disabling gun profiles replaced a grouped shotgun reaction");
+            profiles.set(true);
+            helper.assertTrue(AK.forImpact().profile() == RIFLE && first.damage() == 5,
+                    "re-enabling profiles lost the original weapon or damage");
+        } finally {
+            profiles.set(saved);
+        }
         helper.succeed();
     }
 

@@ -1,10 +1,50 @@
 # Delirium SDK for Active Ragdoll
 
+## NeoForge 0.4.3 SDK inputs
+
+A first build of this branch needs the farm cow controller. [Rebuild it from source](#rebuild-the-farm-cow-sdk) unless you have a compatible Forge JAR. The 0.4.1 release predates this controller. The Gradle project never copies an entire input archive into the output.
+
+### Reuse a public Forge JAR
+
+Keep the source JAR outside the checkout's build directory. From the repository root, run the following with the normal [development environment](../docs/dev.md#build) and cached Gradle dependencies.
+
+```powershell
+.\tools\build-neoforge.ps1 -AssembleOnly -Offline -CowSdkJar 'C:\sdk\active-ragdoll-forge-0.4.3.jar'
+```
+
+The Gradle equivalent is `-PcowSdkJar=<absolute-path>`. This route needs no original 0.4.0 ZIP. The input must pass the public archive checks. Gradle reads only the pinned DLL and four SDK notices. It verifies each by SHA-256 and takes project notices from the current checkout. Never use a private build or a game configuration folder.
+
+### Rebuild the farm cow SDK
+
+The [0.4.3 SDK source archive](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3-neoforge-1.21.1/active-ragdoll-sdk-0.4.3-source.zip) includes the cow changes. Follow the README inside for a direct build. The following steps reproduce the sources from the earlier base.
+
+This version adds PVCPC's Playroom farm cow to the standalone SDK. Use a clean copy of the patched 0.4.0 SDK source package described below and a separate checkout of [Delirium 0.9.3](https://github.com/SpringBridgee/delirium-physics/tree/c110e0ebb47d6abcd203e2e8eb0ba3009a8336b6). Set `$sdk` and `$upstream` to those two directories. From this repository, run the extraction before building the SDK with the same Rust settings as 0.4.0.
+
+```powershell
+py native-patches/add-cow.py $sdk $upstream
+if ($LASTEXITCODE) { throw 'Unexpected Playroom source' }
+Push-Location $sdk
+try {
+    cargo rustc --locked --offline -p delirium-sdk --lib -- -C link-arg=-Wl,--no-insert-timestamp
+    if ($LASTEXITCODE) { throw 'SDK build failed' }
+} finally { Pop-Location }
+New-Item -ItemType Directory -Force native-patches/build | Out-Null
+Copy-Item -LiteralPath "$sdk/target/debug/delirium_physics.dll" -Destination native-patches/build
+```
+
+The offline command assumes cached Cargo dependencies. Gradle also accepts `-PcowSdkDll=<absolute-path>`. It verifies the original ZIP, its original DLL, the replacement DLL and the final JAR. A different toolchain may produce a different checksum. For a reviewed rebuild, update `dllHash` in `neoforge/standalone-sdk.gradle`. The `generateSdkDigest` task compiles that same digest into the public loader. Never use a DLL from a player profile.
+
+`add-cow.py` checks six normalized source hashes and extracts the Playroom simulation, the farm cow preset and numeric joint settings. It uses the support controller and three-link inverse kinematics in `horse_ours.rs`, hands falls to `horse_rdr2.rs` and keeps the staged get-up from `horse.rs`. Each animal uses its own local, Z-up collision world.
+
+`cow-stride.rs` adapts Playroom's paired stepping pattern to staggered walking and diagonal trotting. It sets joint targets for the swing and stance legs. The support controller tracks the requested forward speed through leg torques. `cow.rs` applies a turning couple during ground contact and clears the drive when hit. Balance torque is limited to grounded strides and cuts out on loss of balance. NeoForge maps each simulated hoof relative to its own shoulder or hip onto the two-link model.
+
+## Historical Forge 0.4.1 build
+
 The public Forge 0.4.1 JAR bundles the Windows x64 DLL released with 0.4.0. It uses the Delirium Physics 0.9.3 C SDK with Rapier and an [open standalone profile](standalone/README.md). Local exports are optional.
 
-## Include the SDK in a public Forge build
+## Original notices for the rebuilt DLL
 
-[Gradle](../forge/standalone-sdk.gradle) downloads and caches the original [0.4.0 Windows x64 package](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.0/active-ragdoll-forge-0.4.0-windows-x64.zip) at build time. To supply an existing copy, pass `-PstandaloneSdkZip=<absolute-path-to-zip>` as shown in the [development guide](../docs/dev.md#setup). The task `prepareStandaloneSdk` checks both SHA-256 values before staging the DLL and [third-party notices](../THIRD_PARTY.md). Keep the original archive intact.
+[Gradle](../forge/standalone-sdk.gradle) downloads and caches the original [0.4.0 Windows x64 package](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.0/active-ragdoll-forge-0.4.0-windows-x64.zip) at build time. To supply an existing copy, pass `-PstandaloneSdkZip=<absolute-path-to-zip>` as shown in the [development guide](../docs/dev.md#setup). The task `prepareStandaloneSdk` verifies the ZIP and its original DLL, takes the four SDK notices from the ZIP and stages the separately verified cow DLL. Keep the archive intact. Passing an explicit ZIP with `-PcowSdkJar` also verifies the ZIP.
 
 | Input | SHA-256 |
 | --- | --- |

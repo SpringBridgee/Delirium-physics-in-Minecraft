@@ -1,5 +1,6 @@
 package dev.ragdoll.forge.test;
 
+import dev.ragdoll.forge.AnimationOptions;
 import dev.ragdoll.forge.DismembermentOptions;
 import dev.ragdoll.forge.DismembermentOptions.Mode;
 import dev.ragdoll.forge.RagdollForge;
@@ -50,7 +51,7 @@ public final class DismembermentGameTests {
 
     @GameTest(template = "empty5x5", batch = EXPLOSION_BATCH, timeoutTicks = 100)
     public static void tntSeversAnExistingCorpse(GameTestHelper helper) {
-        if (skipWithoutSdk(helper)) return;
+        helper.assertTrue(BodyManager.detachedContactsSupported(), "SDK with detached contacts is required");
         var zombie = RagdollGameTests.zombieOnFloor(helper);
         for (int x = 0; x < 5; x++) {
             for (int z = 0; z < 5; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.OBSIDIAN);
@@ -82,8 +83,8 @@ public final class DismembermentGameTests {
     }
 
     private static void checkTacz(GameTestHelper helper, String gun) throws ReflectiveOperationException {
-        if (skipWithoutSdk(helper)) return;
-        helper.assertTrue(dev.ragdoll.forge.compat.Tacz.loaded(), "The TaCZ integration suite requires its API");
+        helper.assertTrue(BodyManager.detachedContactsSupported(), "SDK with detached contacts is required");
+        helper.assertTrue(Tacz.loaded(), "Missing integration for DismembermentGameTests");
         var zombie = RagdollGameTests.zombieOnFloor(helper);
         var shooter = RagdollGameTests.range(helper);
         Vec3 target = zombie.position().add(0, 1.3, 0);
@@ -98,12 +99,16 @@ public final class DismembermentGameTests {
 
     @GameTest(template = "empty5x5", batch = SETTINGS_BATCH, timeoutTicks = 60)
     public static void switchingOffPreservesSavedCuts(GameTestHelper helper) {
-        if (skipWithoutSdk(helper)) return;
+        helper.assertTrue(BodyManager.detachedContactsSupported(), "SDK with detached contacts is required");
         var zombie = RagdollGameTests.zombieOnFloor(helper);
         Mode original = DismembermentOptions.mode();
+        var explosions = DismembermentOptions.setting(DismembermentOptions.Trigger.EXPLOSION);
+        var originalExplosions = explosions.get();
         RagdollEntity restored;
         int severed;
         try {
+            // Exercise legacy OFF without the independent explosion override.
+            explosions.set(DismembermentOptions.Override.DEFAULT);
             DismembermentOptions.MODE.set(Mode.OFF);
             helper.assertTrue(!Dismemberment.cut(zombie, 2), "off accepted a new cut");
             Vec3 at = zombie.position().add(0.25, 1, 0);
@@ -129,48 +134,92 @@ public final class DismembermentGameTests {
             restored.tick();
         } finally {
             DismembermentOptions.MODE.set(original);
+            explosions.set(originalExplosions);
         }
         helper.assertTrue(restored.physicsBody() != null && restored.physicsBody().severedMask() == severed,
                 "reloading a corpse with cuts disabled lost the cut");
         helper.succeed();
     }
 
-    @GameTest(template = "empty5x5", batch = SETTINGS_BATCH, timeoutTicks = 60)
+    private static final String SWORD_BATCH = "dismemberment_swords";
+    private static Mode previousSwordMode;
+    private static DismembermentOptions.Override previousBladeSetting;
+    private static boolean previousContact;
+
+    @BeforeBatch(batch = SWORD_BATCH)
+    public static void prepareSwordSettings(ServerLevel level) {
+        previousSwordMode = DismembermentOptions.mode();
+        previousContact = AnimationOptions.MELEE_CONTACT.get();
+        var blades = DismembermentOptions.setting(DismembermentOptions.Trigger.BLADE);
+        previousBladeSetting = blades.get();
+        blades.set(DismembermentOptions.Override.DEFAULT);
+    }
+
+    @AfterBatch(batch = SWORD_BATCH)
+    public static void restoreSwordSettings(ServerLevel level) {
+        DismembermentOptions.MODE.set(previousSwordMode);
+        DismembermentOptions.setting(DismembermentOptions.Trigger.BLADE).set(previousBladeSetting);
+        AnimationOptions.MELEE_CONTACT.set(previousContact);
+    }
+
+    @GameTest(template = "empty5x5", batch = SWORD_BATCH, timeoutTicks = 60)
     public static void swordCutsOnlyInOnMode(GameTestHelper helper) {
-        if (skipWithoutSdk(helper)) return;
+        helper.assertTrue(BodyManager.detachedContactsSupported(), "SDK with detached contacts is required");
+        AnimationOptions.MELEE_CONTACT.set(false);
         var attacker = helper.spawn(EntityType.ARMOR_STAND, new BlockPos(2, 1, 0));
         attacker.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
-        Mode original = DismembermentOptions.mode();
-        try {
-            for (Mode mode : new Mode[]{Mode.EXPLOSION_ONLY, Mode.ON}) {
-                DismembermentOptions.MODE.set(mode);
-                var zombie = RagdollGameTests.zombieOnFloor(helper);
-                zombie.setBaby(false);
-                Vec3 head = zombie.position().add(0, 1.75, 0);
-                attacker.lookAt(EntityAnchorArgument.Anchor.EYES, head);
-                helper.assertTrue(zombie.hurt(helper.getLevel().damageSources().mobAttack(attacker), 25),
-                        "the sword did not deal damage");
-                RagdollEntity corpse = corpse(helper, zombie.getUUID());
-                helper.assertTrue(corpse != null, "the sword victim left no corpse");
-                helper.assertTrue(mask(corpse) == (mode == Mode.ON ? 1 : 0), "unexpected sword cut in " + mode);
-                corpse.discard();
-            }
-        } finally {
-            DismembermentOptions.MODE.set(original);
+        for (Mode mode : Mode.values()) {
+            DismembermentOptions.MODE.set(mode);
+            var zombie = RagdollGameTests.zombieOnFloor(helper);
+            zombie.setBaby(false);
+            Vec3 head = zombie.position().add(0, 1.75, 0);
+            attacker.lookAt(EntityAnchorArgument.Anchor.EYES, head);
+            helper.assertTrue(zombie.hurt(helper.getLevel().damageSources().mobAttack(attacker), 25),
+                    "the sword did not deal damage");
+            checkSwordCorpse(helper, zombie.getUUID(), mode == Mode.ON, "classic sword in " + mode);
         }
         helper.succeed();
     }
 
-    private static boolean skipWithoutSdk(GameTestHelper helper) {
-        if (BodyManager.detachedContactsSupported()) return false;
-        RagdollForge.LOG.info("Skipping dismemberment GameTest: detached contacts SDK unavailable");
+    @GameTest(template = "empty5x5", batch = SWORD_BATCH, timeoutTicks = 60)
+    public static void bladeContactRequiresTransverseNeckCut(GameTestHelper helper) {
+        helper.assertTrue(BodyManager.detachedContactsSupported(), "SDK with detached contacts is required");
+        AnimationOptions.MELEE_CONTACT.set(true);
+        var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_SWORD));
+        for (Mode mode : Mode.values()) {
+            DismembermentOptions.MODE.set(mode);
+            for (boolean slash : new boolean[]{false, true}) {
+                var zombie = RagdollGameTests.zombieOnFloor(helper);
+                zombie.setBaby(false);
+                zombie.setYBodyRot(0);
+                // Same neck hit for both swings. Only the crouched sword travels across the neck.
+                var neck = zombie.position().add(0, 1.54, 0);
+                player.setShiftKeyDown(slash);
+                player.setPos(neck.x, neck.y - player.getEyeHeight(), neck.z - 1.5);
+                player.lookAt(EntityAnchorArgument.Anchor.EYES, neck);
+                helper.assertTrue(zombie.hurt(helper.getLevel().damageSources().playerAttack(player), 25),
+                        "player sword did not deal damage");
+                checkSwordCorpse(helper, zombie.getUUID(), mode == Mode.ON && slash,
+                        (slash ? "horizontal" : "vertical") + " sword in " + mode);
+            }
+        }
         helper.succeed();
-        return true;
+    }
+
+    private static void checkSwordCorpse(GameTestHelper helper, UUID source, boolean decapitated, String hit) {
+        RagdollEntity corpse = corpse(helper, source);
+        helper.assertTrue(corpse != null, hit + " left no corpse");
+        int expected = decapitated ? 1 : 0;
+        helper.assertTrue(mask(corpse) == expected, hit + " yielded severed mask " + mask(corpse));
+        helper.assertTrue(corpse.physicsBody() != null && corpse.physicsBody().severedMask() == expected,
+                hit + " did not preserve the detached parts on the physical corpse");
+        corpse.discard();
     }
 
     @GameTest(template = "empty5x5", batch = SETTINGS_BATCH, timeoutTicks = 60)
     public static void failedRestorePreservesTheCorpseSnapshot(GameTestHelper helper) {
-        if (skipWithoutSdk(helper)) return;
+        helper.assertTrue(BodyManager.detachedContactsSupported(), "SDK with detached contacts is required");
         var zombie = RagdollGameTests.zombieOnFloor(helper);
         zombie.kill();
         RagdollEntity corpse = corpse(helper, zombie.getUUID());

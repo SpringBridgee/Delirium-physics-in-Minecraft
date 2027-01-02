@@ -135,12 +135,23 @@ public final class Wounds {
         sendTracking(owner);
     }
 
+    private static final CombatHit IMPACT = new CombatHit("blood");
+
     /** Blood where a blow along `dirMc` from `fromMc` meets the drawn body (or at `fallback`). */
     public static void bleedAt(Entity owner, double[] state, double[] fromMc, double[] dirMc, double[] fallback,
                                double strength, BipedSize size) {
+        bleedAt(owner, state, fromMc, dirMc, fallback, strength, size, IMPACT);
+    }
+
+    static void bleedAt(Entity owner, double[] state, double[] fromMc, double[] dirMc, double[] fallback,
+                        double strength, BipedSize size, CombatHit hit) {
         Entry e = entry(state, fromMc, dirMc, 12, size);
-        double[] at = e != null ? M.sub(e.world(), M.mul(M.norm(dirMc), 0.04)) : fallback;
-        bleed(owner, at, dirMc, strength);
+        double[] at = sprayPoint(e, dirMc, fallback);
+        bleed(owner, at, dirMc, strength, hit);
+    }
+
+    static double[] sprayPoint(Entry e, double[] dirMc, double[] fallback) {
+        return e != null ? M.sub(e.world(), M.mul(M.norm(dirMc), 0.04)) : fallback;
     }
 
     /** A dead host's arrows go with its corpse. */
@@ -178,10 +189,14 @@ public final class Wounds {
      * (strength: 1 an arrow, about 0.4 a punch).
      */
     public static void bleed(Entity owner, double[] at, double[] dirMc, double strength) {
+        bleed(owner, at, dirMc, strength, IMPACT);
+    }
+
+    static void bleed(Entity owner, double[] at, double[] dirMc, double strength, CombatHit hit) {
         if (!(owner.level() instanceof ServerLevel level) || at == null || !Double.isFinite(at[0] + at[1] + at[2])) return;
         double[] back = M.mul(M.norm(dirMc), -1.0);
         int droplets = (int) Math.round(10 * strength) + 2;
         Net.impactBurst(level, at, new double[]{back[0] * .14, back[1] * .14 + .04, back[2] * .14},
-                droplets, ImpactMaterial.of(owner));
+                droplets, ImpactMaterial.of(owner), Net.Burst.melee(hit.kind()), hit.sweep());
     }
 }

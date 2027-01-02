@@ -13,6 +13,88 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class LocomotionReactionGameTests {
     private static boolean previous;
+
+    @GameTest(template="walkway", templateNamespace="activeragdoll", timeoutTicks=95, batch="pursuit_arrow")
+    public static void arrowReversesAnApproachingZombie(GameTestHelper h) {
+        pursuingArrow(h, 2.5, 0, 0);
+    }
+
+    @GameTest(template="walkway", templateNamespace="activeragdoll", timeoutTicks=95, batch="pursuit_arrow")
+    public static void highArrowDoesNotSnapTheHeadForward(GameTestHelper h) {
+        pursuingArrow(h, 3, .27, 0);
+    }
+
+    @GameTest(template="walkway", templateNamespace="activeragdoll", timeoutTicks=95, batch="pursuit_arrow")
+    public static void punchDoesNotSnapTheBodyBackToPursuit(GameTestHelper h) {
+        pursuingArrow(h, 2.5, 0, 1);
+    }
+
+    private static void pursuingArrow(GameTestHelper h, double speed, double height, int punch) {
+        for (int x=0; x<5; x++) for (int z=0; z<=12; z++) h.setBlock(new BlockPos(x,0,z), Blocks.STONE);
+        var mob = h.spawn(EntityType.ZOMBIE, new BlockPos(2,1,3));
+        mob.setBaby(false);
+        mob.goalSelector.removeAllGoals(goal -> true);
+        mob.targetSelector.removeAllGoals(goal -> true);
+        mob.setYRot(0);
+        mob.setYHeadRot(0);
+        mob.setYBodyRot(0);
+        mob.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE).setBaseValue(0);
+        var shooter = h.spawnWithNoFreeWill(EntityType.SKELETON, new BlockPos(2,1,9));
+        mob.setTarget(shooter);
+        var start = mob.position();
+        h.walkTo(mob, new BlockPos(2,1,8), 1);
+        h.startSequence().thenWaitUntil(() -> {
+            h.assertTrue(mob.onGround() && mob.getZ() - start.z > .45 && mob.getZ() > mob.zOld
+                    && BodyManager.usesPhysicalWalking(mob) && BodyManager.ensure(mob,h.getLevel()).body.partialActive(),
+                    "not approaching under upper-body control");
+        }).thenExecute(() -> {
+            var host = BodyManager.ensure(mob,h.getLevel());
+            var body = host.body;
+            double z = mob.getZ(), floor = mob.getY();
+            var chest = BodyManager.drawnChest(mob);
+            var bow = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BOW);
+            if (punch > 0) bow.enchant(h.getLevel().registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
+                    .getHolderOrThrow(net.minecraft.world.item.enchantment.Enchantments.PUNCH), punch);
+            var arrow = new net.minecraft.world.entity.projectile.Arrow(h.getLevel(), shooter, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ARROW), bow);
+            arrow.setPos(chest.x, chest.y + height, chest.z + 1.6);
+            arrow.setDeltaMovement(0, 0, -speed);
+            h.getLevel().addFreshEntity(arrow);
+            arrow.tick();
+            h.assertTrue(mob.getHealth() < mob.getMaxHealth() && !body.partialActive(), "arrow failed to release pursuit");
+            // The vanilla hitbox can advance normally while the head jumps half a block in one tick.
+            // Follow the physical pose through the transition out of the initial 12-tick backstep.
+            boolean ordinaryChestHit = height == 0 && punch == 0;
+            int duration = ordinaryChestHit ? 50 : 25;
+            double[] head = new double[duration+1], pelvis = new double[duration+1];
+            head[0] = body.headCenterMc()[2];
+            pelvis[0] = body.hipsMc()[2];
+            for (int i = 1; i <= duration; i++) {
+                int tick = i;
+                h.runAfterDelay(tick, () -> {
+                    h.assertTrue(BodyManager.hasBody(mob) && BodyManager.ensure(mob,h.getLevel()) == host,
+                            "lost the original body at " + tick);
+                    head[tick] = body.headCenterMc()[2];
+                    pelvis[tick] = body.hipsMc()[2];
+                    double advance = head[tick] - head[tick-1];
+                    h.assertTrue(advance < .25 && pelvis[tick] - pelvis[tick-1] < .2
+                                    && Math.abs(mob.getZ() - pelvis[tick]) < .08,
+                            "pursuit snapped forward at " + tick + ", head advance=" + advance);
+                    if (tick == 12) {
+                        double retreat = z - Math.max(mob.getZ(),pelvis[tick]);
+                        h.assertTrue(retreat > .45 && Math.abs(mob.getY()-floor) < .03
+                                        && (height != 0 || host.reachingForWound()) && !body.partialActive() && !body.fallen(),
+                                "pursuit swallowed backstep or wound reach, retreat=" + retreat + ", lift=" + (mob.getY()-floor));
+                    }
+                    if (tick == duration) {
+                        if (ordinaryChestHit) h.assertTrue(host.locomotion && !body.fallen() && mob.getZ() > z,
+                                "zombie never resumed pursuit after an ordinary hit");
+                        h.succeed();
+                    }
+                });
+            }
+        });
+    }
+
     @BeforeBatch(batch="locomotion_reaction")
     public static void enable(net.minecraft.server.level.ServerLevel level) {
         previous=AnimationOptions.ENABLED.get();AnimationOptions.ENABLED.set(true);
@@ -62,6 +144,7 @@ public final class LocomotionReactionGameTests {
                 helper.assertTrue(BodyManager.hasBody(zombie),"pursuit stayed in fixed animation");
                 var host=BodyManager.ensure(zombie,helper.getLevel());
                 helper.assertTrue(host.body.aiming(),"zombie did not physically reach");
+                helper.assertTrue(host.body.partialActive(),"zombie did not use native upper-body control");
                 BodyManager.meleeAttack(zombie,target);
                 helper.assertTrue(host.attackSwingUntil==0,"a second single-arm attack was started");
                 helper.assertTrue(host.body.finite(),"physical attack broke the rig");

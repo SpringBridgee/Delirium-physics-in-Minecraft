@@ -9,10 +9,12 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SeveredStatePacketTest {
-   @Test void impactBurstPreservesItsBonePalette() {
-      for (ImpactMaterial material : ImpactMaterial.values()) {
+   @Test void impactBurstPreservesMaterialAndMistStyle() {
+      assertEquals(0, Net.Burst.IMPACT.ordinal());
+      assertEquals(1, Net.Burst.RUNOFF.ordinal());
+      for (Net.Burst burst : Net.Burst.values()) for (ImpactMaterial material : ImpactMaterial.values()) {
          var message = new Net.Blood(ResourceLocation.parse("overworld"), 2, 4, -6,
-                 .15f, .24f, -.02f, 12, 735, false, material);
+                 .15f, .24f, -.02f, 12, 735, burst, material);
          var buffer = new FriendlyByteBuf(Unpooled.buffer());
          try {
             Net.Blood.CODEC.encode(buffer, message);

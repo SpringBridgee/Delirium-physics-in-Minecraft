@@ -2,6 +2,7 @@ package dev.ragdoll.forge;
 
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import dev.ragdoll.forge.body.BodyManager;
+import dev.ragdoll.forge.entity.CowBodyEntity;
 import dev.ragdoll.forge.compat.Tacz;
 import dev.ragdoll.forge.entity.RagdollEntity;
 import dev.ragdoll.forge.net.Net;
@@ -47,6 +48,11 @@ public class RagdollForge {
             EntityType.Builder.<dev.ragdoll.forge.entity.DroppedWeaponEntity>of(dev.ragdoll.forge.entity.DroppedWeaponEntity::new, MobCategory.MISC)
                     .sized(.25f,.25f).clientTrackingRange(8).updateInterval(1).build("dropped_weapon"));
 
+    public static final DeferredHolder<EntityType<?>, EntityType<CowBodyEntity>> COW_BODY = ENTITY_TYPES.register("cow_body", () ->
+            EntityType.Builder.<CowBodyEntity>of(CowBodyEntity::new, MobCategory.MISC)
+                    .sized(1.6f, 1.2f).clientTrackingRange(10).updateInterval(1)
+                    .noSave().noSummon().build("cow_body"));
+
     public static final DeferredHolder<EntityType<?>, EntityType<RagdollEntity>> RAGDOLL = ENTITY_TYPES.register("ragdoll", () ->
             EntityType.Builder.<RagdollEntity>of(RagdollEntity::new, MobCategory.MISC)
                     .sized(0.6f, 0.6f)
@@ -64,12 +70,17 @@ public class RagdollForge {
         container.registerConfig(ModConfig.Type.COMMON, RagdollOptions.SPEC);
         container.registerConfig(ModConfig.Type.SERVER, CorpseEquipmentOptions.SERVER, "activeragdoll-equipment-server.toml");
         container.registerConfig(ModConfig.Type.CLIENT, BloodOptions.CLIENT);
+        container.registerConfig(ModConfig.Type.CLIENT, CompatOptions.CLIENT, "activeragdoll-compat-client.toml");
+        container.registerConfig(ModConfig.Type.SERVER, CompatOptions.SERVER, "activeragdoll-compat-server.toml");
         container.registerConfig(ModConfig.Type.SERVER, BloodOptions.SERVER);
         container.registerConfig(ModConfig.Type.SERVER, AnimationOptions.SERVER, "activeragdoll-animation-server.toml");
         container.registerConfig(ModConfig.Type.SERVER, DismembermentOptions.SERVER, "activeragdoll-dismemberment-server.toml");
         modBus.addListener(Net::register);
         modBus.addListener(this::setup);
         BodyManager.register(NeoForge.EVENT_BUS);
+        NeoForge.EVENT_BUS.addListener(CowBodyEntity::damaged);
+        NeoForge.EVENT_BUS.addListener(CowBodyEntity::livingTick);
+        NeoForge.EVENT_BUS.addListener(CowBodyEntity::knockback);
         NeoForge.EVENT_BUS.addListener(RagdollForge::registerCommands);
         Tacz.register(NeoForge.EVENT_BUS);
     }
@@ -91,7 +102,7 @@ public class RagdollForge {
         LOG.info("Delirium Physics {} ready ({}, body fitted, scale {}, {} ms). Rig check: {}",
                 nm.lib.nm_version(), nm.standalone ? "standalone" : "local GTA IV", nm.scale,
                 (System.nanoTime() - t0) / 1_000_000, nm.rigReport());
-        LOG.info("Get-up: {}", nm.clips != null ? "local GTA IV clips" : "built-in keyframes");
+        LOG.info("Get-up: {}", nm.clips != null ? nm.clips.description() : "built-in keyframes");
     }
 
     public static boolean enablePhysicsAfterExport() {
@@ -110,8 +121,15 @@ public class RagdollForge {
     /** Confirmed death, before equipment drops, with an idempotent die-tail fallback. */
     public static void onDeath(LivingEntity entity, DamageSource source) {
         if (entity.getPersistentData().getBoolean("RagdollCorpseCreated")) return;
-        if (dev.ragdoll.forge.body.HostTypes.profile(entity) == null) return;
         if (!(entity.level() instanceof ServerLevel level)) return;
+        if (entity instanceof net.minecraft.world.entity.animal.Cow cow && CowBodyEntity.died(cow, level, source)) {
+            // Keep vanilla loot and XP. Only the visible body changes ownership.
+            entity.getPersistentData().putBoolean("RagdollCorpseCreated", true);
+            Net.toTracking(entity, new Net.CorpseCreated(entity.getId()));
+            entity.setInvisible(true);
+            return;
+        }
+        if (dev.ragdoll.forge.body.HostTypes.profile(entity) == null) return;
 
         // the body keeps falling from exactly where it was, as a corpse
         if (!BodyManager.onDeath(entity, source, level)) return;
@@ -158,6 +176,10 @@ public class RagdollForge {
                 .then(Commands.literal("clear").executes(ctx -> {
                     int n = 0;
                     for (ServerLevel w : ctx.getSource().getServer().getAllLevels()) {
+                        for (CowBodyEntity cow : w.getEntities(COW_BODY.get(), CowBodyEntity::isCorpse)) {
+                            cow.discard();
+                            n++;
+                        }
                         for (RagdollEntity r : w.getEntities(RAGDOLL.get(), e -> true)) {
                             if (!r.dropRemainingEquipment()) continue;
                             r.discard();

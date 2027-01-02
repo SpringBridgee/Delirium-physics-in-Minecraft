@@ -17,8 +17,9 @@ final class ImpactWounds {
     }
 
     static Wounds.Entry fall(Entity owner, NmBody body, Vec3 ground, float damage) {
-        var hit = Wounds.nearest(body.renderState(), ground, 3, body.size(), point -> true);
-        if (hit != null) record(owner, body, hit.part(), ground, new Vec3(0, -1, 0), damage, "impact");
+        double[] pose = body.renderState();
+        var hit = Wounds.nearest(pose, ground, 3, body.size(), point -> true);
+        if (hit != null) record(owner, body, pose, hit.part(), ground, new Vec3(0, -1, 0), damage, "impact");
         return hit;
     }
 
@@ -43,28 +44,34 @@ final class ImpactWounds {
         Vec3 at = HostEnvironment.vector(hit.world());
         Vec3 normal = source.subtract(at).normalize();
         if (normal.lengthSqr() < 1e-6) normal = source.subtract(chest).normalize();
-        record(owner, body, hit.part(), at, normal, damage, kind);
+        record(owner, body, pose, hit.part(), at, normal, damage, kind);
     }
 
     static void record(Entity owner, NmBody body, int part, Vec3 at, Vec3 normal, float damage, String kind) {
+        record(owner, body, body.renderState(), part, at, normal, damage, kind);
+    }
+
+    private static void record(Entity owner, NmBody body, double[] pose, int part, Vec3 at, Vec3 normal,
+                               float damage, String kind) {
         if (!(damage > 0) || !Float.isFinite(damage)) return;
         double severity = Math.sqrt(Math.min(24, damage) / 24);
         float radius = (float) (.65 + 2.55 * severity);
-        double[] pose = body.renderState();
         var wound = onSurface(body, pose, part, at, normal);
-        Bleeding.trauma(owner, body, wound, damage, kind, radius);
         Vec3 outward = normal.lengthSqr() > 1e-6 ? normal.normalize() : new Vec3(0, 1, 0);
-        Vec3 tangent = outward.cross(Math.abs(outward.y) > .75 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0)).normalize();
-        Vec3 binormal = outward.cross(tangent);
-        int extra = Math.min(3, (int) (damage / 6));
-        for (int index = 0; index < extra; index++) {
-            double angle = owner.level().random.nextDouble() * (2 * Math.PI);
-            double spread = (.09 + .15 * severity) * body.size().part(part);
-            Vec3 offset = tangent.scale(Math.cos(angle) * spread).add(binormal.scale(Math.sin(angle) * spread));
-            var fleck = onSurface(body, pose, part, at.add(offset), outward);
-            if (M.len(M.sub(wound.local(), fleck.local())) < .035) continue;
-            double scale = body.size().part(part);
-            BloodMarks.addSource(owner, part, M.mul(fleck.local(), scale), scale, false, kind, 0, radius * .55f);
+        try (var marks = new BloodMarks.Batch(owner)) {
+            Bleeding.trauma(marks, body, pose, wound, damage, kind, radius);
+            Vec3 tangent = outward.cross(Math.abs(outward.y) > .75 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0)).normalize();
+            Vec3 binormal = outward.cross(tangent);
+            int extra = Math.min(3, (int) (damage / 6));
+            for (int index = 0; index < extra; index++) {
+                double angle = owner.level().random.nextDouble() * (2 * Math.PI);
+                double spread = (.09 + .15 * severity) * body.size().part(part);
+                Vec3 offset = tangent.scale(Math.cos(angle) * spread).add(binormal.scale(Math.sin(angle) * spread));
+                var fleck = onSurface(body, pose, part, at.add(offset), outward);
+                if (M.len(M.sub(wound.local(), fleck.local())) < .035) continue;
+                double scale = body.size().part(part);
+                marks.add(part, M.mul(fleck.local(), scale), scale, false, kind, 0, radius * .55f);
+            }
         }
         Vec3 incoming = kind.equals("impact") ? outward : outward.scale(-1);
         Wounds.bleed(owner, wound.world(), HostEnvironment.xyz(incoming), .25 + 2.6 * severity);

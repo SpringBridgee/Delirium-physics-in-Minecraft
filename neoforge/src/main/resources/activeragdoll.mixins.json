@@ -3,13 +3,13 @@
   "minVersion": "0.8",
   "package": "dev.ragdoll.forge.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["VehicleMountMixin", "ZombieFallMixin", "ZombieRecoveryAiMixin", "ZombieDamageMixin",
+  "mixins": ["VehicleMountMixin", "ZombieFallMixin", "ZombieRecoveryAiMixin", "ZombieDamageMixin", "TotemCheck",
              "LivingDeathMixin", "BodyPushMixin", "EntityStepAccessor", "MobStepMixin", "PanePathMixin", "GripPickupMixin", "PathNavigationTurnMixin",
              "IronGolemAttackMixin", "MobMeleeAttackMixin",
              "ArrowCollisionMixin", "ItemEntityAccessor", "ItemPhysicsMixin"],
   "client": ["client.LivingEntityRendererMixin", "client.ArrowPredictionMixin",
              "client.GameRendererPickMixin", "client.PlayerAttackPacketMixin", "client.ItemPhysicsRendererMixin",
-             "client.EntityLerpMixin"],
+             "client.EntityLerpMixin", "client.CowModelMixin"],
   "injectors": {
     "defaultRequire": 1
   }

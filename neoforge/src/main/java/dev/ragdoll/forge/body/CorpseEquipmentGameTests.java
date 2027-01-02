@@ -1,6 +1,7 @@
 package dev.ragdoll.forge.body;
 
 import dev.ragdoll.forge.RagdollForge;
+import dev.ragdoll.forge.CompatOptions;
 import dev.ragdoll.forge.test.RagdollGameTests;
 import dev.ragdoll.forge.CorpseEquipmentOptions;
 import dev.ragdoll.forge.compat.HundredYearsWar;
@@ -48,6 +49,48 @@ public final class CorpseEquipmentGameTests {
     public static void restoreChance(net.minecraft.server.level.ServerLevel level) {
         dev.ragdoll.forge.CorpseEquipmentOptions.RELEASE_CHANCE.set(previousChance);
         dev.ragdoll.forge.CorpseEquipmentOptions.EXPIRED_EQUIPMENT.set(previousExpiry);
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "ordinary_gun_grip")
+    public static void disabledGunPosesKeepHandDisarm(GameTestHelper h) throws Exception {
+        var setting = CompatOptions.Feature.GUN_POSES.value();
+        boolean previous = setting.get();
+        var mob = h.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 1));
+        var target = h.spawn(EntityType.ARMOR_STAND, new BlockPos(2, 1, 4));
+        try {
+            mob.setBaby(false);
+            mob.setLeftHanded(true);
+            mob.setTarget(target);
+            var rifle = RagdollGameTests.testGun("ak47");
+            mob.setItemInHand(InteractionHand.MAIN_HAND, rifle);
+            var origin = new double[]{mob.getX(), mob.getY(), mob.getZ()};
+            setting.set(true);
+            var raised = AnimationFrames.sample(mob, origin, 1);
+            h.assertTrue(BodyManager.rangedTarget(mob) != null, "gunner did not aim");
+            setting.set(false);
+            h.assertTrue(HumanoidGun.holding(mob) && BodyManager.rangedTarget(mob) == null,
+                    "gun recognition and pose selection must be independent");
+            h.assertTrue(!java.util.Arrays.deepEquals(raised, AnimationFrames.sample(mob, origin, 1)),
+                    "animated gunner kept the dedicated aim pose");
+            var body = BodyManager.ensure(mob, h.getLevel()).body;
+            double[] pose = body.renderState();
+            var held = HumanoidGun.held(mob, pose, false, true);
+            var grip = CorpseEquipment.grip(pose, Skeleton.L_LARM, true, body.size().part(Skeleton.L_LARM));
+            h.assertTrue(held != null && held.grip().distanceToSqr(grip) < 1e-8, "lost ordinary left grip");
+            BodyManager.captureGunRelease(mob, held, new Vec3(0, 0, 1), 3);
+            var release = BodyManager.gunRelease(mob);
+            h.assertTrue(release != null && release.impulse().z > 0, "lost projectile impulse");
+            LimbInjuries.hit(mob, Skeleton.L_LARM, .5f, -.7);
+            LimbInjuries.update(mob, body);
+            var drops = h.getLevel().getEntitiesOfClass(ItemEntity.class, mob.getBoundingBox().inflate(3),
+                    drop -> ItemStack.matches(drop.getItem(), rifle));
+            h.assertTrue(mob.getMainHandItem().isEmpty() && drops.size() == 1, "injured hand failed to drop one rifle");
+        } finally {
+            setting.set(previous);
+            mob.discard();
+            target.discard();
+        }
+        h.succeed();
     }
 
     @GameTest(templateNamespace = "activeragdoll_tacz", template = "empty5x5", batch = "zombie_grip")
@@ -632,21 +675,12 @@ public final class CorpseEquipmentGameTests {
         helper.assertTrue(net.neoforged.fml.ModList.get().isLoaded("hundred_years_war"), "Hundred Years War is required");
         var type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.get(
                 net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("hundred_years_war", "tacz_mercenary"));
-        if (type == null) {
-            helper.succeed();
-            return;
-        }
+        helper.assertTrue(type != null && type != net.minecraft.world.entity.EntityType.PIG, "Missing HYW mercenary");
         var mob = (net.minecraft.world.entity.Mob) helper.spawn(type, new BlockPos(2, 1, 2));
         mob.removeFreeWill();
         var level = helper.getLevel();
         var clazz = Class.forName("ydmsama.hundred_years_war.main.entity.entities.BaseTaczCombatEntity");
-        java.lang.reflect.Method restore;
-        try {
-            restore = clazz.getDeclaredMethod("restoreVisibleTaczMainhandIfMissing");
-        } catch (NoSuchMethodException ignored) {
-            helper.succeed();
-            return;
-        }
+        var restore = clazz.getDeclaredMethod("restoreVisibleTaczMainhandIfMissing");
         restore.setAccessible(true);
         mob.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         restore.invoke(mob);

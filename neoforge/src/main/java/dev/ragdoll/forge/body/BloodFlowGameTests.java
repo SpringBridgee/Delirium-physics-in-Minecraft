@@ -1,7 +1,9 @@
 package dev.ragdoll.forge.body;
 
 import dev.ragdoll.forge.BloodOptions;
+import dev.ragdoll.forge.CompatOptions;
 import dev.ragdoll.forge.RagdollForge;
+import dev.ragdoll.forge.net.Net;
 import dev.ragdoll.physics.Skeleton;
 import dev.ragdoll.pose.M;
 import net.minecraft.core.BlockPos;
@@ -25,6 +27,158 @@ import java.util.function.Consumer;
 @GameTestHolder("activeragdoll_bloodflow")
 @PrefixGameTestTemplate(false)
 public final class BloodFlowGameTests {
+    @GameTest(template = "empty5x5", batch = "mark_sync")
+    public static void shotgunKeepsEveryWoundAndSendsOnlyTheFinalSnapshot(GameTestHelper h) {
+        var mob = h.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+        mob.setBaby(false);
+        var body = BodyManager.ensure(mob, h.getLevel()).body;
+        var sent = new java.util.ArrayList<net.minecraft.nbt.CompoundTag>();
+        Consumer<net.minecraft.world.entity.Entity> sync = owner -> sent.add(BloodMarks.data(owner));
+        try (var marks = new BloodMarks.Batch(mob, sync)) {
+            marks.add(-1, new double[3], 1, false, "gun", 0, 0);
+        }
+        h.assertTrue(sent.isEmpty(), "invalid hit triggered an empty snapshot");
+        try (var marks = new BloodMarks.Batch(mob, sync)) {
+            for (int i = 0; i < 40; i++) marks.add(Skeleton.BODY, new double[3], 1, false, "gun", 200, 0);
+        }
+        var first = sent.get(0).getList("Marks", Tag.TAG_COMPOUND);
+        Vec3 at = HostEnvironment.vector(body.chestMc());
+        Vec3 dir = new Vec3(0, 0, 1);
+        var profile = new dev.ragdoll.forge.compat.Tacz.Profile("shotgun", "POWERFUL_WEAPON", 22, 400, 4, true);
+        var pellet = new GunHits.Pellet(at.subtract(dir), dir, 1, false,
+                new BodyManager.ProjectileContact(at, Skeleton.BODY, 0));
+        try (var marks = new BloodMarks.Batch(mob, sync)) {
+            GunImpact.apply(marks, body, new GunHits.Batch(profile, java.util.Collections.nCopies(8, pellet), false),
+                    100, true, false);
+            h.assertTrue(sent.size() == 1, "partial snapshot sent during the shot");
+        }
+        h.assertTrue(first.size() == 40 && sent.size() == 2, "wrong snapshot count or previous snapshot changed");
+        var finalMarks = sent.get(1).getList("Marks", Tag.TAG_COMPOUND);
+        h.assertTrue(finalMarks.size() == 48 && sent.get(1).equals(BloodMarks.data(mob)), "incomplete final snapshot");
+        for (int i = 0; i < 40; i++) {
+            h.assertTrue(first.get(i).equals(finalMarks.get(i)), "old mark changed");
+        }
+        for (int i = 40; i < 48; i++) {
+            h.assertTrue(finalMarks.getCompound(i).getString("Kind").equals("gun"), "lost shotgun mark");
+        }
+        mob.discard();
+        h.succeed();
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_bc", template = "empty5x5", batch = "blade_combo")
+    public static void betterCombatSwordComboLeavesOppositeCutsThenAPuncture(GameTestHelper h) throws Exception {
+        h.assertTrue(net.neoforged.fml.ModList.get().isLoaded("bettercombat"), "Missing integration for BloodFlowGameTests");
+        var cuts = CompatOptions.Feature.DIRECTIONAL_CUTS.value();
+        boolean saved = cuts.get();
+        try {
+            cuts.set(true);
+            checkSwordCombo(h);
+        } finally {
+            cuts.set(saved);
+        }
+        h.succeed();
+    }
+
+    private static void checkSwordCombo(GameTestHelper h) throws Exception {
+        var level = h.getLevel();
+        var player = h.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        var target = h.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+        target.setBaby(false);
+        var body = BodyManager.ensure(target, level).body;
+        var chest = HostEnvironment.vector(body.chestMc());
+        player.moveTo(chest.x, chest.y - player.getEyeHeight(), chest.z - 2, 0, 0);
+        player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        var swing = level.damageSources().playerAttack(player);
+        var combo = player.getClass().getMethod("setComboCount", int.class);
+        for (int i = 0; i < 3; i++) {
+            combo.invoke(player, i);
+            var hit = CombatHit.from(swing);
+            h.assertTrue(hit.strike() == dev.ragdoll.forge.compat.CombatStrike.SWING, "missing BC sword selection");
+            h.assertTrue(hit.kind().equals(i == 2 ? "stab" : "slash"), "unexpected sword combo " + i + ": " + hit);
+            h.assertTrue(Math.abs(hit.sweep().x - (i == 0 ? 1 : i == 1 ? -1 : 0)) < .01, "wrong sweep " + hit);
+            BodyManager.applyHit(target, body, swing, 2, .8);
+        }
+        var marks = BloodMarks.data(target).getList("Marks", Tag.TAG_COMPOUND);
+        h.assertTrue(marks.size() == 3, "expected three separate hits");
+        var a = marks.getCompound(0).getByteArray("Sweep");
+        var b = marks.getCompound(1).getByteArray("Sweep");
+        h.assertTrue(a.length == 3 && b.length == 3 && a[0]*b[0] + a[1]*b[1] + a[2]*b[2] < -15000,
+                "part-local slashes did not reverse");
+        h.assertTrue(!marks.getCompound(2).contains("Sweep") && marks.getCompound(2).getString("Kind").equals("stab"),
+                "stab drew a third slash");
+        player.setMainArm(net.minecraft.world.entity.HumanoidArm.LEFT);
+        combo.invoke(player, 0);
+        h.assertTrue(CombatHit.from(swing).sweep().x < -.99, "left hand was not mirrored");
+        player.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.IRON_SWORD));
+        combo.invoke(player, 1);
+        h.assertTrue(CombatHit.from(swing).sweep().x > .99, "left-handed offhand did not reverse the mirror");
+        player.setMainArm(net.minecraft.world.entity.HumanoidArm.RIGHT);
+        var directed = CombatHit.from(swing);
+        h.assertTrue(directed.sweep().x < -.99, "right-handed offhand did not mirror");
+
+        CompatOptions.Feature.DIRECTIONAL_CUTS.value().set(false);
+        var plain = CombatHit.from(swing);
+        h.assertTrue(plain.sweep().lengthSqr() == 0 && plain.strike() == directed.strike()
+                        && Net.Burst.melee(plain.kind()) == Net.Burst.SLASH,
+                "disabling direction changed the strike or removed slash mist");
+        BodyManager.applyHit(target, body, swing, 2, .8);
+        var after = BloodMarks.data(target).getList("Marks", Tag.TAG_COMPOUND);
+        h.assertTrue(after.size() == 4 && !after.getCompound(3).contains("Sweep")
+                        && after.getCompound(3).getString("Kind").equals("slash")
+                        && java.util.Arrays.equals(a, after.getCompound(0).getByteArray("Sweep")),
+                "direction toggle changed a past mark or wrote a new directional slash");
+    }
+
+    @GameTest(templateNamespace = "activeragdoll_hyw_bc", template = "empty5x5", batch = "blade_militia")
+    public static void militiaUsesItsOwnBetterCombatSwordCombo(GameTestHelper h) throws Exception {
+        var mods = net.neoforged.fml.ModList.get();
+        h.assertTrue(mods.isLoaded("bettercombat") && mods.isLoaded("hundred_years_war"), "Missing integration for BloodFlowGameTests");
+        var type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.get(
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("hundred_years_war", "militia"));
+        var mob = (net.minecraft.world.entity.Mob) h.spawn(type, new BlockPos(2, 1, 2));
+        mob.getClass().getMethod("setEquipment", int.class).invoke(mob, 1);
+        mob.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        mob.setLeftHanded(false);
+        mob.setYRot(90);
+        var source = h.getLevel().damageSources().mobAttack(mob);
+        var combo = mob.getClass().getMethod("setComboCount", int.class);
+        combo.invoke(mob, 0);
+        var first = CombatHit.from(source);
+        combo.invoke(mob, 1);
+        var second = CombatHit.from(source);
+        h.assertTrue(first.sweep().z > .99 && second.sweep().z < -.99, "militia sweeps: " + first + ", " + second);
+        h.succeed();
+    }
+
+    @GameTest(template = "empty5x5", batch = "blade_mist")
+    public static void swordHitAndArrowFromSamePlayerUseDifferentMarks(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        var target = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+        target.setBaby(false);
+        target.setNoAi(true);
+        try {
+            var host = BodyManager.ensure(target, level);
+            helper.assertTrue(host != null, "native body unavailable");
+            var chest = HostEnvironment.vector(host.body.chestMc());
+            player.moveTo(chest.x, chest.y - player.getEyeHeight(), chest.z - 2, 0, 0);
+            player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+            var swing = level.damageSources().playerAttack(player);
+            BodyManager.applyHit(target, host.body, swing, 5, .8);
+            var marks = BloodMarks.data(target).getList("Marks", Tag.TAG_COMPOUND);
+            helper.assertTrue(marks.size() == 1 && marks.getCompound(0).getString("Kind").equals("slash"),
+                    "sword hit missed the slash stamp");
+            helper.assertTrue(Net.Burst.melee(CombatHit.from(swing).kind()) == Net.Burst.SLASH, "sword mist missing");
+            var arrow = level.damageSources().arrow(new net.minecraft.world.entity.projectile.Arrow(level, player, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ARROW), null), player);
+            helper.assertTrue(CombatHit.from(arrow).kind().equals("arrow"), "sword in hand converted an arrow into a slash");
+            player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            helper.assertTrue(Net.Burst.melee(CombatHit.from(swing).kind()) == Net.Burst.IMPACT, "punch used blade mist");
+            helper.succeed();
+        } finally {
+            target.discard();
+        }
+    }
+
     @GameTest(template = "empty5x5", timeoutTicks = 40)
     public static void gunBloodStainsWornArmorWithoutEquippingItAgain(GameTestHelper helper) {
         var level = helper.getLevel();
@@ -144,7 +298,7 @@ public final class BloodFlowGameTests {
         helper.assertTrue(host != null, "native wither skeleton unavailable");
         var corpse = RagdollForge.RAGDOLL.get().create(level);
         helper.assertTrue(corpse != null, "corpse unavailable");
-        // Each set writes the TOML file and wakes the asynchronous NeoForge config watcher.
+        // Each set writes the TOML file and wakes the asynchronous Forge config watcher.
         boolean oldSkeleton = BloodOptions.SKELETON_BLOOD.get();
         boolean oldRunoff = BloodOptions.CONTINUOUS_BLEEDING.get();
         try {

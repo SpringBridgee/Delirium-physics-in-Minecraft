@@ -6,7 +6,7 @@ public final class AnimationOptions {
     public enum TurnStyle { PHYSICAL, COORDINATED }
 
     public static final ModConfigSpec SERVER;
-    public static final ModConfigSpec.BooleanValue ENABLED, LIMB_INJURIES;
+    public static final ModConfigSpec.BooleanValue ENABLED, LIMB_INJURIES, MELEE_CONTACT;
     public static final ModConfigSpec.EnumValue<TurnStyle> TURN_STYLE;
 
     static {
@@ -17,6 +17,8 @@ public final class AnimationOptions {
                 .defineEnum("turnStyle", TurnStyle.COORDINATED);
         LIMB_INJURIES = builder.comment("Localized injuries weaken arms, release held equipment and shorten the injured leg stride.")
                 .define("limbInjuries", true);
+        MELEE_CONTACT = builder.comment("Experimental weapon contact for melee attacks, parries and hit reactions. Disabled by default.")
+                .define("meleeContact", false);
         SERVER = builder.build();
     }
 
@@ -24,5 +26,9 @@ public final class AnimationOptions {
 
     public static boolean physicalTurning() {
         return SERVER.isLoaded() && TURN_STYLE.get() == TurnStyle.PHYSICAL;
+    }
+
+    public static boolean meleeContact() {
+        return SERVER.isLoaded() && MELEE_CONTACT.get();
     }
 }

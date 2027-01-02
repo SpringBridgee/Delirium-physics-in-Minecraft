@@ -2,11 +2,11 @@
 
 <p align="center">
   <b>Active ragdolls for Minecraft’s humanoid mobs</b><br>
-  <sub>Mobs stumble, brace and catch ledges. NeoForge 0.4.1 includes Delirium Physics in a single JAR.</sub>
+  <sub>Mobs stumble, brace and catch ledges. NeoForge 0.4.3 includes Delirium Physics in a single JAR.</sub>
 </p>
 
 <p align="center">
-  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.1-neoforge-1.21.1"><img src="https://img.shields.io/badge/NeoForge-0.4.1-2ea44f" alt="NeoForge 0.4.1"></a>
+  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.3-neoforge-1.21.1"><img src="https://img.shields.io/badge/NeoForge-0.4.3-2ea44f" alt="NeoForge 0.4.3"></a>
   <img src="https://img.shields.io/badge/Minecraft-1.21.1-62b47a" alt="Minecraft 1.21.1">
   <img src="https://img.shields.io/badge/NeoForge-21.1.262%2B-e04e14" alt="NeoForge 21.1.262+">
   <img src="https://img.shields.io/badge/Windows-x64-0078d4" alt="Windows x64">
@@ -14,17 +14,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.1.jar"><b>Download NeoForge 0.4.1 · Windows x64 JAR</b></a>
-  &nbsp;·&nbsp; <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.1-neoforge-1.21.1">Release notes</a>
+  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.3.jar"><b>Download NeoForge 0.4.3 · Windows x64 JAR</b></a>
+  &nbsp;·&nbsp; <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.3-neoforge-1.21.1">Release notes</a>
   &nbsp;·&nbsp; <a href="docs/install.md"><b>Install guide</b></a>
   &nbsp;·&nbsp; <a href="#status">What works</a>
   &nbsp;·&nbsp; <a href="README.zh-CN.md">中文说明</a>
 </p>
 
+> **0.4.3** adds physical adult cows and six motion-captured get-ups. Use the zombie button on the pause screen to preview the model and adjust each integration.
+
 | Minecraft | Loader | Java | Source branch | Windows x64 download |
 | --- | --- | --- | --- | --- |
-| 1.21.1 | NeoForge 21.1.262+ | 21 | [`1.21.1`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/1.21.1) | [NeoForge 0.4.1 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.1.jar) |
-| 1.20.1 | Forge 47.2+ | 17 | [`main`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/main) | [Forge 0.4.1 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1/active-ragdoll-forge-0.4.1.jar) |
+| 1.21.1 | NeoForge 21.1.262+ | 21 | [`1.21.1`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/1.21.1) | [NeoForge 0.4.3 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.3.jar) |
+| 1.20.1 | Forge 47.2+ | 17 | [`main`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/main) | [Forge 0.4.3 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3/active-ragdoll-forge-0.4.3.jar) |
 
 <p align="center">
   <img src="docs/media/hero.gif" width="640" alt="A zombie pushed off a wall grabs the edge, hangs on, then drops and lands">
@@ -77,7 +79,7 @@
 [Delirium Physics](https://github.com/PVCPC/delirium-physics) brings Euphoria-style character physics to Minecraft. A mob can brace after a shove, catch an edge as it falls, or get back up after an explosion. NeoForge also offers animated locomotion with a handoff to physics on impact.
 
 > [!IMPORTANT]
-> **Put [active-ragdoll-neoforge-1.21.1-0.4.1.jar](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.1.jar) in your instance’s `mods/` folder and launch NeoForge.** The mod unpacks and verifies the bundled physics engine offline. If you’re upgrading, remove the old Active Ragdoll JAR first. Keep your settings and local data. For multiplayer, install the same JAR on the server and every client.
+> **Put [active-ragdoll-neoforge-1.21.1-0.4.3.jar](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.3.jar) in your instance’s `mods/` folder and launch NeoForge.** The mod unpacks and verifies the bundled physics engine offline. If you’re upgrading, remove the old Active Ragdoll JAR first. Keep your settings and local data. For multiplayer, install the same JAR on the server and every client.
 
 > [!NOTE]
 > **This project is almost 100% written by AI** ([Claude Code](https://claude.com/claude-code) and Codex). The author sets the goals, tests in game and reports back. Expect rough edges.
@@ -85,7 +87,7 @@
 
 ## Status
 
-[NeoForge 0.4.1 changelog](CHANGELOG.md#neoforge-1211-v041) · [Installation and upgrades](docs/install.md) · [All releases](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases)
+[NeoForge 0.4.3 changelog](CHANGELOG.md#neoforge-1211-v043) · [Installation and upgrades](docs/install.md) · [All releases](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases)
 
 Minecraft Java 1.21.1 · NeoForge 21.1.262+ · 64-bit Java 21 · Windows x64 · x86-64-v3 CPU (including AVX2 and FMA). Tested on NeoForge 21.1.262 in singleplayer and over local TCP with separate client and server processes. Multiplayer across separate computers remains unverified.
 
@@ -96,7 +98,7 @@ Minecraft Java 1.21.1 · NeoForge 21.1.262+ · 64-bit Java 21 · Windows x64 · 
 - Hit reactions where you hit (fists, weapons), arrows that stay in the body with bleeding, explosions
 - Continuous bleeding is enabled by default in new configurations. Disable it from the in-world mod menu or set `continuousBleeding = false` in `config/activeragdoll-server.toml`. Ordinary wounds then bleed for about 10–30 seconds and severed wounds for up to 45 seconds. Gravity drives surface trails up to one block long, stains clothing and armor, and feeds bounded ground pools. Wound timers and body/item stains are saved with the entity. Ground stains still use the client’s cleanup rules.
 - Skeletons, strays and wither skeletons use black impact scars and bone debris matching their vanilla texture colors. Enable Skeleton Blood in the in-world mod menu or set `skeletonBlood = true` in the same server config to give new wounds the standard blood effects.
-- Built-in get-up poses from the front or back, with optional clips for the local profile
+- [Six CMU motions](docs/dev.md#get-up-clips) cover face-down, face-up and side starts. A mob hit while rising can take a step to keep its balance.
 - [Corpse leads](docs/corpse-leads.md) attach to individual body segments for dragging or suspension from fences. Fence ties survive chunk reload.
 - The bundled [Delirium SDK](native-patches/README.md) lets hard impacts with walls or the floor injure living ragdolls. A single landing is charged once across physics and vanilla fall damage.
 - Separate switches control explosion, blade and high-speed impact dismemberment. Collision and blast marks use the damage dealt to determine their size and density.
@@ -113,8 +115,10 @@ Minecraft Java 1.21.1 · NeoForge 21.1.262+ · 64-bit Java 21 · Windows x64 · 
 
 ## Known limits
 
+- Better Mob Combat 1.3.4 conflicts with Hundred Years War 0.8.1r-fix2 on this loader. Use Better Combat 2.4.0 without Better Mob Combat in that setup.
+
 - The standalone and local profiles can differ in proportions, impact reactions and recovery. Large turns may take several steps.
-- This build supports zombies, skeletons and their variants, piglins and illagers. In-game coverage is limited for some mobs and Hundred Years War combinations. Integration tests use TaCZ 1.2.0-hotfix2 and Hundred Years War 0.8.1r-fix2 for NeoForge 1.21.1.
+- This build supports zombies, skeletons and their variants, piglins, illagers and adult cows. In-game coverage is limited for some mobs and Hundred Years War combinations. Integration tests use TaCZ 1.2.0-hotfix2 and Hundred Years War 0.8.1r-fix2 for NeoForge 1.21.1.
 - Fabric 0.3.1 predates standalone support, skeletons and TACZ integration.
 
 ## Playing

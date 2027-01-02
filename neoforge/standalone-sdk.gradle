@@ -4,13 +4,39 @@ import java.util.zip.ZipFile
 
 def sdkVersion = '0.4.0'
 def bundleHash = '64f7ecfd457bd0608e2b03434d5830c3e8285346e2540c8ad631918aa92b65d8'
-def dllHash = '1d94474bdde0b5496effc4c975caa03c6fc1d0c737fc7f513fee54feb41f3c50'
+def dllHash = 'c202240b1d32aa2fe1d2c0d8b4e5a534ad38cbb9542247e4ecdb46ce5bb2a21d'
+def originalHash = '1d94474bdde0b5496effc4c975caa03c6fc1d0c737fc7f513fee54feb41f3c50'
+def cowJar = findProperty('cowSdkJar') ?: null
+def cowDll = findProperty('cowSdkDll')
+if (cowJar && cowDll) throw new GradleException('Choose either -PcowSdkJar or -PcowSdkDll, not both.')
+def cowInput = file(cowJar ?: cowDll ?: '../native-patches/build/delirium_physics.dll')
 def dllResource = 'dev/ragdoll/nm/delirium_physics.dll'
-def entries = ['config/activeragdoll/delirium_physics.dll': dllResource]
-['Delirium-LICENSE', 'no-game-LICENSE', 'no-game-README.md', 'rust-dependencies.txt'].each { name ->
-    entries["licenses/activeragdoll/${name}".toString()] = "META-INF/activeragdoll/${name}".toString()
-}
+// Only these four notices and the pinned DLL can come from an earlier public Forge JAR.
+def licenseHash = 'cb772c5961524670c88cc331988be5dee2a2eb5bef91262f815d92157590a067'
+def notices = [
+    'Delirium-LICENSE': licenseHash,
+    'no-game-LICENSE': licenseHash,
+    'no-game-README.md': '6cbccb7705b792cdda1662c5ab7932f8131d87b915891bd5f370abde90c04a89',
+    'rust-dependencies.txt': '34ae94a740ec9ee93a49e6b7e744d146edfd6f2c74f114e84d24826fb9fb03ee'
+]
+def sdkHashes = [(dllResource): dllHash]
+notices.each { name, hash -> sdkHashes["META-INF/activeragdoll/${name}".toString()] = hash }
 def sha256 = { byte[] bytes -> MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString() }
+
+// Compile the build's pin into the public loader. No runtime hash file or second editable pin.
+def generateDigest = tasks.register('generateSdkDigest') {
+    inputs.property('librarySha256', dllHash)
+    def src = layout.buildDirectory.dir('generated/sources/sdkDigest')
+    outputs.dir(src)
+    doLast {
+        File output = src.get().file('dev/ragdoll/nm/SdkDigest.java').asFile
+        output.parentFile.mkdirs()
+        output.setText("""package dev.ragdoll.nm;
+final class SdkDigest { static final String SHA256 = "${dllHash}"; }
+""", 'UTF-8')
+    }
+}
+sourceSets.main.java.srcDir(generateDigest)
 
 // This build-only ZIP does not enter the game classpath. Gradle caches the download.
 def sdk = configurations.create('standaloneSdk') {
@@ -20,7 +46,7 @@ def sdk = configurations.create('standaloneSdk') {
 def localZip = findProperty('standaloneSdkZip')
 if (localZip) {
     dependencies.add(sdk.name, files(localZip))
-} else {
+} else if (!cowJar) {
     repositories.exclusiveContent {
         forRepository {
             repositories.ivy {
@@ -35,66 +61,112 @@ if (localZip) {
     dependencies.add(sdk.name, "dev.ragdoll.sdk:active-ragdoll-forge:${sdkVersion}@zip")
 }
 
+def readEntry = { ZipFile zip, String path, String expected ->
+    def entry = zip.getEntry(path)
+    if (!entry || entry.size <= 0 || entry.size > 32 * 1024 * 1024) {
+        throw new GradleException("Missing or invalid SDK entry: ${path}")
+    }
+    byte[] content = zip.getInputStream(entry).withCloseable { it.bytes }
+    if (sha256(content) != expected) throw new GradleException("Unexpected SHA-256 for ${path}, expected ${expected}")
+    content
+}
+
+// Apply the same public-archive rules to both the optional input JAR and the NeoForge output.
+def readPublicSdk = { ZipFile zip ->
+    def seen = new HashSet<String>()
+    def unexpected = zip.entries().findAll { entry ->
+        if (entry.directory) return false
+        String name = '/' + entry.name.replace('\\', '/').toLowerCase(Locale.ROOT)
+        if (!seen.add(name) || name.contains('/../') || name.contains('//')) return true
+        if (entry.name == dllResource) return false // hash checked by readEntry below
+        name.contains('/private-config/') || name.endsWith('/activeragdoll.properties') ||
+            name.endsWith('/bundledconfig.class') || name.contains('/dev/ragdoll/forge/test/') ||
+            name.startsWith('/dev/ragdoll/forge/cowprobe') ||
+            name ==~ /.*\/[^\/]*gametest[^\/]*\.class/ ||
+            name ==~ /\/data\/activeragdoll[^\/]*\/structures?\/.*/ ||
+            name ==~ /.*\/nm(?:-export-[^\/]*)?\/.*\.txt/ ||
+            name ==~ /.*\.(exe|bat|cmd|com|scr|msi|ps1|dll|so|dylib|kv|xrt|rpf|art|xex|jar|zip)/
+    }
+    if (unexpected) throw new GradleException("Unexpected entries in public SDK JAR: ${unexpected*.name}")
+    ['META-INF/LICENSE', 'META-INF/THIRD_PARTY.md',
+     'dev/ragdoll/forge/RagdollForge.class', 'dev/ragdoll/nm/SdkLibrary.class'].each { name ->
+        if (!zip.getEntry(name)?.size) throw new GradleException("Missing required public resource: ${name}")
+    }
+    if (!zip.getEntry("META-INF/mods.toml") && !zip.getEntry("META-INF/neoforge.mods.toml")) throw new GradleException("Missing mod metadata")
+    sdkHashes.collectEntries { path, hash -> [(path): readEntry(zip, path, hash)] }
+}
+
 def prepareSdk = tasks.register('prepareStandaloneSdk') {
-    inputs.files(sdk)
-    inputs.property('archiveSha256', bundleHash)
-    inputs.property('librarySha256', dllHash)
-    inputs.property('entries', entries)
+    inputs.property('publicJarInput', cowJar != null)
+    inputs.property('resourceSha256', sdkHashes)
+    inputs.file(providers.provider {
+        if (!cowInput.isFile()) {
+            throw new GradleException("Missing cow SDK: ${cowInput}. Supply -PcowSdkJar=<public Forge JAR> " +
+                    'or -PcowSdkDll=<rebuilt DLL>. See native-patches/README.md.')
+        }
+        if (cowJar) {
+            String lower = cowInput.name.toLowerCase(Locale.ROOT)
+            if (!lower.endsWith('.jar') || lower.endsWith('-private.jar') || lower.startsWith('\u79c1\u4eba-')) {
+                throw new GradleException('Only a public Active Ragdoll JAR may supply the cow SDK.')
+            }
+            if (cowInput.canonicalFile == tasks.jar.archiveFile.get().asFile.canonicalFile) {
+                throw new GradleException('Copy the input public JAR outside build/libs before using -PcowSdkJar.')
+            }
+        }
+        cowInput
+    })
+    if (!cowJar || localZip) {
+        inputs.files(sdk)
+        inputs.property('archiveSha256', bundleHash)
+        inputs.property('originalLibrarySha256', originalHash)
+    }
     def stage = layout.buildDirectory.dir('generated/standaloneSdk')
     outputs.dir(stage)
     doLast {
-        File archive = sdk.singleFile
-        if (sha256(archive.bytes) != bundleHash) {
-            throw new GradleException("Expected the unmodified Active Ragdoll ${sdkVersion} Windows x64 ZIP (SHA-256 ${bundleHash})")
-        }
-        new ZipFile(archive).withCloseable { zip ->
-            entries.each { source, target ->
-                def entry = zip.getEntry(source)
-                if (!entry) throw new GradleException("Missing SDK entry: ${source}")
-                byte[] content = zip.getInputStream(entry).withCloseable { it.bytes }
-                if (target == dllResource && sha256(content) != dllHash) {
-                    throw new GradleException('Unexpected Delirium SDK binary')
-                }
-                File out = stage.get().file(target).asFile
-                out.parentFile.mkdirs()
-                out.bytes = content
+        def content = [:]
+        if (!cowJar || localZip) {
+            File archive = sdk.singleFile
+            if (sha256(archive.bytes) != bundleHash) {
+                throw new GradleException("Expected the unmodified Active Ragdoll ${sdkVersion} Windows x64 ZIP (SHA-256 ${bundleHash})")
             }
+            new ZipFile(archive).withCloseable { zip ->
+                readEntry(zip, 'config/activeragdoll/delirium_physics.dll', originalHash)
+                notices.each { name, hash ->
+                    content["META-INF/activeragdoll/${name}".toString()] = readEntry(zip, "licenses/activeragdoll/${name}", hash)
+                }
+            }
+        }
+        if (cowJar) {
+            content = new ZipFile(cowInput).withCloseable { zip -> readPublicSdk(zip) }
+        } else {
+            byte[] dll = cowInput.bytes
+            if (sha256(dll) != dllHash) throw new GradleException("Unexpected quadruped SDK binary, expected SHA-256 ${dllHash}")
+            content[dllResource] = dll
+        }
+        content.each { target, bytes ->
+            File out = stage.get().file(target).asFile
+            out.parentFile.mkdirs()
+            out.bytes = bytes
         }
     }
 }
 tasks.named('processResources').configure {
-    from(prepareSdk) { include entries.values() as String[] }
+    from(prepareSdk) { include sdkHashes.keySet() as String[] }
 }
 sourceSets.test.java.srcDir 'src/bundledTest/java'
 
-// Check the final release artifact, not just the staged resources.
 def verifyPublicJar = tasks.register('verifyPublicJar') {
     dependsOn 'jar'
     doLast {
         new ZipFile(tasks.jar.archiveFile.get().asFile).withCloseable { zip ->
-            def seen = new HashSet<String>()
-            def unexpected = zip.entries().findAll { entry ->
-                if (entry.directory) return false
-                String name = '/' + entry.name.replace('\\', '/').toLowerCase(Locale.ROOT)
-                if (!seen.add(name) || name.contains('/../') || name.contains('//')) return true
-                if (entry.name == dllResource) {
-                    return zip.getInputStream(entry).withCloseable { sha256(it.bytes) != dllHash }
-                }
-                name.contains('/private-config/') || name.endsWith('/activeragdoll.properties') ||
-                    name.endsWith('/bundledconfig.class') || name.contains('/dev/ragdoll/forge/test/') ||
-                    name ==~ /.*\/[^\/]*gametest[^\/]*\.class/ ||
-                    name ==~ /\/data\/activeragdoll[^\/]*\/structures?\/.*/ ||
-                    name ==~ /.*\/nm(?:-export-[^\/]*)?\/.*\.txt/ ||
-                    name ==~ /.*\.(exe|bat|cmd|com|scr|msi|ps1|dll|so|dylib|kv|xrt|rpf|art|xex|jar|zip)/
-            }
-            if (unexpected) throw new GradleException("Unexpected entries in public NeoForge JAR: ${unexpected*.name}")
-            def projectNotices = ['META-INF/LICENSE': file('../LICENSE'), 'META-INF/THIRD_PARTY.md': file('../THIRD_PARTY.md')]
-            (entries.values() + projectNotices.keySet() + ['dev/ragdoll/nm/SdkLibrary.class']).each { name ->
-                if (!zip.getEntry(name)?.size) throw new GradleException("Missing required public resource: ${name}")
-            }
-            projectNotices.each { name, source ->
-                if (zip.getInputStream(zip.getEntry(name)).withCloseable { !Arrays.equals(it.bytes, source.bytes) }) {
-                    throw new GradleException("Outdated public notice: ${name}")
+            readPublicSdk(zip)
+            def motion = 'data/activeragdoll/motion/getup.cmu'
+            if (!zip.getEntry("META-INF/neoforge.mods.toml")?.size) throw new GradleException("Missing NeoForge mod metadata")
+            def resources = ['META-INF/LICENSE': file('../LICENSE'), 'META-INF/THIRD_PARTY.md': file('../THIRD_PARTY.md'),
+                             (motion): file("../src/main/resources/$motion")]
+            resources.each { name, source ->
+                if (!zip.getEntry(name) || zip.getInputStream(zip.getEntry(name)).withCloseable { !Arrays.equals(it.bytes, source.bytes) }) {
+                    throw new GradleException("Missing or outdated public resource: ${name}")
                 }
             }
         }

@@ -12,14 +12,6 @@ import net.minecraft.world.entity.Entity;
 @net.neoforged.fml.common.EventBusSubscriber(modid="activeragdoll")
 public final class BloodMarks {
     public static final int WOUND_LIFETIME=2400;
-    public static String kind(net.minecraft.world.damagesource.DamageSource source) {
-        var direct=source.getDirectEntity();
-        if(dev.ragdoll.forge.compat.Tacz.isBullet(direct))return "gun";
-        if(direct instanceof net.minecraft.world.entity.projectile.AbstractArrow)return "arrow";
-        if(direct instanceof net.minecraft.world.entity.LivingEntity attacker &&
-           (attacker.getMainHandItem().getItem() instanceof net.minecraft.world.item.SwordItem || attacker.getMainHandItem().getItem() instanceof net.minecraft.world.item.AxeItem))return "slash";
-        return "blood";
-    }
     public static final String KEY="RagdollBloodMarks";
     public static final int MAX_WOUNDS=96, MAX_RUNOFF=96;
     public static final int MAX=MAX_WOUNDS+MAX_RUNOFF;
@@ -35,22 +27,75 @@ public final class BloodMarks {
     }
 
     static long addSource(Entity owner,int part,double[] local,double scale,boolean cut,String kind,int duration,float traumaRadius) {
-        if(part<0 || part>=10 || !Double.isFinite(local[0]+local[1]+local[2]))return 0;
-        var marks=owner.getPersistentData().getList(KEY,Tag.TAG_COMPOUND);
-        var mark=new CompoundTag();mark.putInt("Part",part);
-        if (ImpactMaterial.of(owner).isBone()) mark.putBoolean("Bone", true);
-        mark.putDouble("X",-local[0]*16/scale);mark.putDouble("Y",-local[1]*16/scale);mark.putDouble("Z",local[2]*16/scale);
-        mark.putFloat("Radius",cut?2.1f:1.4f);mark.putLong("Born",owner.level().getGameTime());mark.putLong("Seed",owner.level().random.nextLong());
-        if(duration>0){mark.putInt("BleedFor",duration);mark.putLong("WetUntil",owner.level().getGameTime()+duration);}
-        if(!kind.equals("blood")){mark.putString("Kind",kind);mark.putFloat("Radius",kind.equals("slash")?2.2f:1.3f);}
-        if (traumaRadius > 0) {
-            mark.putFloat("Radius", traumaRadius);
-            mark.putBoolean("Trauma", true);
+        return addSource(owner, part, local, scale, cut, kind, duration, traumaRadius, null);
+    }
+
+    static long addSource(Entity owner, int part, double[] local, double scale, boolean cut, String kind,
+                          int duration, float traumaRadius, double[] sweep) {
+        try (var marks = new Batch(owner)) {
+            return marks.add(part, local, scale, cut, kind, duration, traumaRadius, sweep);
         }
-        append(marks, mark);owner.getPersistentData().put(KEY,marks);
-        stainArmor(owner,mark);
-        send(owner);
-        return mark.getLong("Seed");
+    }
+
+    /** Apply each wound immediately. Only the tracking snapshot waits for the end of this synchronous hit. */
+    static final class Batch implements AutoCloseable {
+        final Entity owner;
+        private final java.util.function.Consumer<Entity> sync;
+        private boolean dirty;
+
+        Batch(Entity owner) { this(owner, BloodMarks::send); }
+
+        Batch(Entity owner, java.util.function.Consumer<Entity> sync) {
+            this.owner = owner;
+            this.sync = sync;
+        }
+
+        @Override public void close() {
+            if (!dirty) return;
+            dirty = false;
+            sync.accept(owner);
+        }
+
+        long add(int part, double[] local, double scale, boolean cut, String kind,
+                 int duration, float traumaRadius) {
+            return add(part, local, scale, cut, kind, duration, traumaRadius, null);
+        }
+
+        long add(int part, double[] local, double scale, boolean cut, String kind,
+                 int duration, float traumaRadius, double[] sweep) {
+            return add(part, local, scale, cut, kind, duration, traumaRadius, sweep, null);
+        }
+
+        long add(int part, double[] local, double scale, boolean cut, String kind,
+                 int duration, float traumaRadius, double[] sweep, net.minecraft.world.phys.Vec3 incision) {
+            if(part<0 || part>=10 || !Double.isFinite(local[0]+local[1]+local[2]))return 0;
+            var marks=owner.getPersistentData().getList(KEY,Tag.TAG_COMPOUND);
+            var mark=new CompoundTag();mark.putInt("Part",part);
+            if (ImpactMaterial.of(owner).isBone()) mark.putBoolean("Bone", true);
+            mark.putDouble("X",-local[0]*16/scale);mark.putDouble("Y",-local[1]*16/scale);mark.putDouble("Z",local[2]*16/scale);
+            mark.putFloat("Radius",cut?2.1f:1.4f);mark.putLong("Born",owner.level().getGameTime());mark.putLong("Seed",owner.level().random.nextLong());
+            if(duration>0){mark.putInt("BleedFor",duration);mark.putLong("WetUntil",owner.level().getGameTime()+duration);}
+            if(!kind.equals("blood")){mark.putString("Kind",kind);mark.putFloat("Radius",kind.equals("slash")?2.2f:1.3f);}
+            if (sweep != null && !mark.getBoolean("Bone")) {
+                // Same part-local model axes as X/Y/Z. Store once so this cut stays on the skin as the limb turns.
+                mark.putByteArray("Sweep", new byte[]{(byte) Math.round(-127 * sweep[0]),
+                        (byte) Math.round(-127 * sweep[1]), (byte) Math.round(127 * sweep[2])});
+            }
+            if (incision != null) {
+                // Unlike a normalized swing, a blade incision also encodes the length in pixels.
+                mark.putFloat("CutX", (float) -incision.x);
+                mark.putFloat("CutY", (float) -incision.y);
+                mark.putFloat("CutZ", (float) incision.z);
+            }
+            if (traumaRadius > 0) {
+                mark.putFloat("Radius", traumaRadius);
+                mark.putBoolean("Trauma", true);
+            }
+            append(marks, mark);owner.getPersistentData().put(KEY,marks);
+            stainArmor(owner,mark);
+            dirty = true;
+            return mark.getLong("Seed");
+        }
     }
 
     /** Small overlapping deposits form a persistent trail on clothing and armour. */
@@ -89,7 +134,6 @@ public final class BloodMarks {
         if (data == null || !data.contains(KEY)) return new ListTag();
         return data.copyTag().getList(KEY, Tag.TAG_COMPOUND);
     }
-
     private static void stainArmor(Entity owner,CompoundTag mark) {
         var slot = slot(mark.getInt("Part"));
         var stack = equipment(owner, slot);
@@ -102,6 +146,10 @@ public final class BloodMarks {
         var stains = tag.getList(KEY, Tag.TAG_COMPOUND);
         var stain = mark.copy();
         stain.remove("Kind");
+        stain.remove("Sweep");
+        stain.remove("CutX");
+        stain.remove("CutY");
+        stain.remove("CutZ");
         stain.putBoolean("Armor", true);
         if (!append(stains, stain)) return;
         tag.put(KEY, stains);
@@ -146,7 +194,7 @@ public final class BloodMarks {
     }
     @net.neoforged.bus.api.SubscribeEvent
     public static void tick(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event) {
-        if (!(event.getEntity() instanceof net.minecraft.world.entity.LivingEntity entity)) return;
+        var entity=event.getEntity();
         if(entity.level().isClientSide || !entity.isAlive() || entity.tickCount%20!=0 || !entity.getPersistentData().contains(KEY))return;
         var marks=entity.getPersistentData().getList(KEY,Tag.TAG_COMPOUND);
         if (dryWounds(marks, entity.level().getGameTime()) > 0) send(entity);

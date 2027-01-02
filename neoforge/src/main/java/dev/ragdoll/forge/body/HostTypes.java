@@ -38,15 +38,16 @@ public final class HostTypes {
    }
 
    private static void registerVanilla(EntityType<? extends Mob> type, Profile profile, String skin) {
-      ResourceLocation texture = ResourceLocation.withDefaultNamespace("textures/entity/" + skin + ".png");
+      ResourceLocation texture = ResourceLocation.parse("textures/entity/" + skin + ".png");
       register(type, profile, mob -> texture);
       VANILLA_SKINS.put(texture, type);
    }
 
    /** Corpses already retain their vanilla skin through tracking and saves. */
    public static EntityType<?> appearanceType(Entity entity) {
-      return entity instanceof RagdollEntity corpse
-         ? VANILLA_SKINS.getOrDefault(corpse.skinTexture(), entity.getType()) : entity.getType();
+      if (entity instanceof RagdollEntity corpse) return VANILLA_SKINS.getOrDefault(corpse.skinTexture(), entity.getType());
+      var undead = dev.ragdoll.forge.compat.HundredYearsWar.undeadModel(entity);
+      return undead != null ? undead : entity.getType();
    }
 
    public static boolean piglinModel(Entity entity) {
@@ -138,6 +139,8 @@ public final class HostTypes {
    public static synchronized Profile profile(Entity entity) {
       Profile registered = PROFILES.get(entity.getType());
       if (registered != null || !(entity instanceof Mob mob)) return registered;
+      var undead=dev.ragdoll.forge.compat.HundredYearsWar.undeadModel(mob);
+      if (undead!=null) return PROFILES.get(undead);
       return dev.ragdoll.forge.compat.HundredYearsWar.profile(mob);
    }
 

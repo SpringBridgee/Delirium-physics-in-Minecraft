@@ -5,6 +5,7 @@ import dev.ragdoll.forge.entity.RagdollEntity;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.Level;
@@ -43,6 +44,13 @@ abstract class ArrowCollisionMixin {
             }
         }
         return closest;
+    }
+
+    // Punch adds a second, fixed vertical push after LivingEntity.hurt has already returned.
+    @Redirect(method = "doKnockback", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/LivingEntity;push(DDD)V"))
+    private void activeragdoll$groundPunch(LivingEntity victim, double x, double y, double z) {
+        victim.push(x, BodyManager.groundedArrowHit(victim, (AbstractArrow)(Object)this) ? 0 : y, z);
     }
 
     @Inject(method = "onHitEntity", at = @At("HEAD"), cancellable = true)

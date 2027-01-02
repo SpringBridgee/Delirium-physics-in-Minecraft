@@ -1,7 +1,6 @@
 package dev.ragdoll.forge.net;
 
 import dev.ragdoll.forge.body.GravityGun;
-import dev.ragdoll.forge.body.ItemPhysics;
 import io.netty.buffer.Unpooled;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
@@ -37,13 +36,6 @@ class PayloadCodecTest {
             assertEquals(msg, roundTrip(msg, Net.GravityAction.CODEC));
         }
         assertEquals(new Net.PickUpItem(), roundTrip(new Net.PickUpItem(), Net.PickUpItem.CODEC));
-    }
-
-    @Test void itemModelPreservesDimensionsAndParts() {
-        var msg = new Net.ItemShapeProfile("minecraft:iron_sword", .2f, .85f, .12f, List.of(
-                new ItemPhysics.Part(0, .2f, 0, .23f, .67f, 1, .05f),
-                new ItemPhysics.Part(0, -.15f, 0, 1, .08f, .7f, .05f)));
-        assertEquals(msg, roundTrip(msg, Net.ItemShapeProfile.CODEC));
     }
 
     @Test void droppedItemPreservesFarCoordinatesAndRotation() {

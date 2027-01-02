@@ -59,7 +59,7 @@ final class DropWorld {
 
     private record Terrain(BlockState block, VoxelShape shape) {}
 
-    private record Transfer(ItemEntity item, ItemPhysics.State state, Vec3 center, Quaternionf rotation,
+    private record Transfer(DropWorld source, ItemEntity item, ItemPhysics.State state, Vec3 center, Quaternionf rotation,
                             Vec3 linear, Vector3f angular, AABB bounds, boolean resting) {}
 
     private DropWorld(NmLib lib, long key, boolean moversSupported, boolean moverFilterSupported) {
@@ -286,8 +286,23 @@ final class DropWorld {
                 world.lastMergeTick = now;
             }
         }
-        for (DropWorld world : List.copyOf(regions.values())) {
-            if (!world.items.isEmpty()) world.step(level);
+        // A region may already exist on the other side of a transfer. Finish every
+        // solver's 50 ms step before adding any incoming bodies to its native world.
+        List<Transfer> transfers = new ArrayList<>();
+        for (DropWorld world : regions.values()) {
+            if (!world.items.isEmpty()) world.step(level, transfers);
+        }
+        for (Transfer transfer : transfers) {
+            if (transfer.state.world != transfer.source) continue;
+            transfer.source.remove(transfer.item, transfer.state);
+            if (transfer.item.isRemoved()) continue;
+            DropWorld next = get(level, transfer.center);
+            if (next != null && next.add(transfer.item, transfer.state,
+                    new ItemPhysics.Pose(transfer.center, transfer.rotation), transfer.linear, transfer.angular)) {
+                transfer.state.world = next;
+            }
+            transfer.state.publish(transfer.item, transfer.center, transfer.rotation, transfer.linear,
+                    transfer.angular, transfer.bounds, transfer.resting);
         }
         var iterator = regions.entrySet().iterator();
         while (iterator.hasNext()) {
@@ -300,7 +315,7 @@ final class DropWorld {
         if (regions.isEmpty()) LEVELS.remove(level);
     }
 
-    private void step(ServerLevel level) {
+    private void step(ServerLevel level, List<Transfer> transfers) {
         seen.clear();
         AABB regionBounds = null;
         Set<UUID> fallbackIgnoredPlayers = null;
@@ -347,7 +362,6 @@ final class DropWorld {
         }
         if (moversSupported) updateMovers(level, regionBounds, fallbackIgnoredPlayers);
         lib.nm_item_world_step(nativeWorld);
-        List<Transfer> transfers = null;
         boolean anyAwake = false;
         // Publishing only changes the item entity. The native world already finished the full shared step.
         for (var entry : items.entrySet()) {
@@ -363,25 +377,12 @@ final class DropWorld {
             if (!resting) anyAwake = true;
             state.emitStepSounds(level, item, center, linear, resting);
             if (Math.abs(center.x - origin.x) > TRANSFER_LIMIT || Math.abs(center.z - origin.z) > TRANSFER_LIMIT) {
-                if (transfers == null) transfers = new ArrayList<>();
-                transfers.add(new Transfer(item, state, center, rotation, linear, angular, bounds, resting));
+                transfers.add(new Transfer(this, item, state, center, rotation, linear, angular, bounds, resting));
                 continue;
             }
             state.publish(item, center, rotation, linear, angular, bounds, resting);
         }
         hadAwakeItems = anyAwake;
-        if (transfers != null) {
-            for (Transfer transfer : transfers) {
-                remove(transfer.item, transfer.state);
-                DropWorld next = get(level, transfer.center);
-                if (next != null && next.add(transfer.item, transfer.state,
-                        new ItemPhysics.Pose(transfer.center, transfer.rotation), transfer.linear, transfer.angular)) {
-                    transfer.state.world = next;
-                }
-                transfer.state.publish(transfer.item, transfer.center, transfer.rotation, transfer.linear,
-                        transfer.angular, transfer.bounds, transfer.resting);
-            }
-        }
     }
 
     private void updateMovers(ServerLevel level, AABB regionBounds, Set<UUID> ignoredPlayers) {

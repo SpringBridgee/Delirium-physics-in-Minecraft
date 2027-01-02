@@ -126,9 +126,20 @@ public final class RagdollGameTests {
 
     @GameTest(template = "walkway", timeoutTicks = 180, batch = "walking_turn")
     public static void zombieTurnsBeforeWalkingBackAlongItsPath(GameTestHelper helper) {
+        reverseCourse(helper, 0, 0);
+    }
+
+    @GameTest(template = "walkway", timeoutTicks = 180, batch = "walking_turn")
+    public static void offCenterPivotDoesNotOvershootTheReturnPath(GameTestHelper helper) {
+        reverseCourse(helper, -.028, .07);
+    }
+
+    private static void reverseCourse(GameTestHelper helper, double dx, double dz) {
         for (int x = 0; x < 5; x++) for (int z = 0; z < 12; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
         BlockPos start = new BlockPos(2, 1, 2);
         Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, start);
+        zombie.setBaby(false);
+        zombie.setPos(zombie.position().add(dx, 0, dz));
         zombie.setYRot(0);
         zombie.setYBodyRot(0);
         helper.walkTo(zombie, new BlockPos(2, 1, 9), 1.0f);
@@ -427,7 +438,7 @@ public final class RagdollGameTests {
     }
 
     /** A TACZ bullet fired the way TACZ fires it (its own entity, gun data and hit logic), from `from` at `target`. */
-    static net.minecraft.world.entity.Entity fireTacz(GameTestHelper helper, net.minecraft.world.entity.LivingEntity shooter,
+    public static net.minecraft.world.entity.Entity fireTacz(GameTestHelper helper, net.minecraft.world.entity.LivingEntity shooter,
                                                       String gun, Vec3 from, Vec3 target) throws ReflectiveOperationException {
         net.minecraft.resources.ResourceLocation gunId = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("tacz", gun);
         Class<?> api = Class.forName("com.tacz.guns.api.TimelessAPI");
@@ -866,6 +877,8 @@ public final class RagdollGameTests {
         for (int x = 0; x < 5; x++) for (int z = 0; z < 12; z++)
             helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
         Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
+        // removeFreeWill clears movement goals, but vanilla and HYW can still retarget the mob.
+        zombie.targetSelector.removeAllGoals(goal -> true);
         zombie.setBaby(false);
         zombie.setYRot(0);
         zombie.setYBodyRot(0);
@@ -876,6 +889,7 @@ public final class RagdollGameTests {
         // event, so this fixture can prescribe a path independently of its target.
         helper.runAfterDelay(5, () -> {
             zombie.removeFreeWill();
+            zombie.targetSelector.removeAllGoals(goal -> true);
             zombie.setTarget(target);
             BlockPos end = helper.absolutePos(new BlockPos(2, 1, 10));
             helper.assertTrue(zombie.getNavigation().moveTo(end.getX() + .5, end.getY(), end.getZ() + .5, 1),
@@ -893,8 +907,9 @@ public final class RagdollGameTests {
             var chest = M.rot(java.util.Arrays.copyOfRange(pose, body + 3, body + 7), new double[]{0, 0, -1});
             helper.assertTrue(M.dot(gaze, chest) > .5, "head turned through the shoulders");
             if (zombie.getZ() > start + 4) {
-                helper.assertTrue(zombie.getTarget() == target && dev.ragdoll.forge.body.HumanoidGun.holding(zombie),
-                        "lost rifle or target while walking");
+                helper.assertTrue(zombie.getTarget() == target, "unexpected walking target " + zombie.getTarget());
+                helper.assertTrue(dev.ragdoll.forge.body.HumanoidGun.holding(zombie),
+                        "lost rifle while walking, held=" + zombie.getMainHandItem() + ", passenger=" + zombie.isPassenger());
                 helper.assertTrue(BodyManager.usesPhysicalWalking(zombie) && chest[2] > .55, "walked backwards");
                 helper.succeed();
             }
@@ -1032,6 +1047,7 @@ public final class RagdollGameTests {
             helper.runAfterDelay(8, () -> helper.succeedIf(() -> {
                 helper.assertTrue(zombie.getHealth() == zombie.getMaxHealth(), "the empty upright box took damage");
                 helper.assertTrue(witness.getHealth() < witness.getMaxHealth(), "the empty box blocked the target behind it");
+                witness.discard();
             }));
         });
     }

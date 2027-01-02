@@ -4,6 +4,8 @@ import dev.ragdoll.entity.PoseSource;
 import dev.ragdoll.forge.body.HostTypes;
 import dev.ragdoll.forge.body.Wounds;
 import dev.ragdoll.forge.entity.RagdollEntity;
+import dev.ragdoll.forge.entity.CowBodyEntity;
+import dev.ragdoll.forge.body.CowParts;
 import dev.ragdoll.physics.Skeleton;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -23,7 +25,8 @@ public final class MeleePicking {
     }
 
     public static boolean hasPose(Entity entity) {
-        return pose(entity) != null;
+        return pose(entity) != null || (entity instanceof CowBodyEntity cow && cow.isCorpse())
+                || CowBodyEntity.attached(entity) != null;
     }
 
     public static EntityHitResult pick(Entity viewer, Vec3 from, Vec3 to, AABB area, Predicate<Entity> pickable,
@@ -37,6 +40,15 @@ public final class MeleePicking {
         // A prone mob's legs can leave the spatial query around its upright entity box.
         for (Entity target : viewer.level().getEntities(viewer, new AABB(from, end).inflate(2),
                 candidate -> pickable.test(candidate) && candidate.getRootVehicle() != viewer.getRootVehicle())) {
+            var cow = CowBodyEntity.targetPose(target, partialTick);
+            if (cow != null) {
+                var hit = CowParts.trace(cow, from, end);
+                if (hit != null && from.distanceToSqr(hit.point()) < distanceSq) {
+                    closest = new EntityHitResult(target, hit.point());
+                    distanceSq = from.distanceToSqr(hit.point());
+                }
+                continue;
+            }
             PoseSource pose = pose(target);
             if (pose == null) continue;
             var hit = Wounds.entry(snapshot(pose, partialTick), from, end, HostTypes.size(target));

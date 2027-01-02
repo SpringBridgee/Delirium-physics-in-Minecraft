@@ -9,6 +9,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import dev.ragdoll.forge.BloodOptions;
 import dev.ragdoll.forge.net.Net;
 
@@ -39,50 +40,146 @@ public final class Bleeding {
 
     /** Add a persistent wound at the already confirmed impact. Initial spray belongs to the hit caller. */
     public static void impact(Entity owner,NmBody body,Wounds.Entry entry,float damage,String kind) {
-        if (entry != null) LimbInjuries.hit(owner, entry.part(), damage, entry.local()[1]);
-        if (entry != null) add(owner, body, entry.part(), entry.world(), hitDuration(damage), false, kind);
+        impact(owner, body, entry, damage, new CombatHit(kind));
+    }
+
+    static void impact(Entity owner, NmBody body, Wounds.Entry entry, float damage, CombatHit hit) {
+        if (entry == null) return;
+        LimbInjuries.hit(owner, entry.part(), damage, entry.local()[1]);
+        try (var marks = new BloodMarks.Batch(owner)) {
+            add(marks, body, body.renderState(), entry.part(), entry.world(), hitDuration(damage), false, hit.kind(), 0, hit.sweep());
+        }
+    }
+
+    /** Use the cow's pick volumes for both the initial burst and later drops.
+     * The standing host owns the marks until they transfer to its corpse. */
+    public static void cowImpact(Entity owner, CowPose pose, CowParts.Contact hit, float damage, CombatHit strike) {
+        var part = CowParts.part(pose, hit.part());
+        var dir = part.rotation().transform(hit.direction().toVector3f());
+        Wounds.bleed(owner, HostEnvironment.xyz(hit.point()), new double[]{dir.x, dir.y, dir.z},
+                Math.min(1.5, .45 + .12 * damage), strike);
+        int ticks = BloodOptions.CONTINUOUS_BLEEDING.get() ? duration(damage) : 0;
+        var sweep = strike.sweep().lengthSqr() == 0 ? null : part.rotation().transformInverse(strike.sweep().toVector3f());
+        BloodMarks.addSource(owner, hit.part(), HostEnvironment.xyz(hit.local()), 1, false, strike.kind(), ticks, 0,
+                sweep == null ? null : new double[]{sweep.x, sweep.y, sweep.z});
+    }
+
+    public static void tickCow(Entity owner, CowPose pose, int corpseAge) {
+        if (!(owner.level() instanceof ServerLevel level) || !owner.getPersistentData().contains(BloodMarks.KEY)
+                || !BloodOptions.CONTINUOUS_BLEEDING.get()) return;
+        long now = level.getGameTime();
+        if ((now + owner.getId()) % 5 != 0) return;
+        var marks = owner.getPersistentData().getList(BloodMarks.KEY, Tag.TAG_COMPOUND);
+        float pressure = circulation(1, corpseAge == 0 ? -1 : corpseAge);
+        for (int i = marks.size() - 1; i >= 0; i--) {
+            var mark = marks.getCompound(i);
+            int part = mark.getInt("Part"), total = mark.getInt("BleedFor");
+            long age = now - mark.getLong("Born");
+            if (part < 0 || part >= CowParts.COUNT || age < 5 || age >= total) continue;
+            if (level.random.nextFloat() > pressure * intensity(total - (int) age, total)) continue;
+            var local = new net.minecraft.world.phys.Vec3(-mark.getDouble("X"), -mark.getDouble("Y"), mark.getDouble("Z"));
+            var at = CowParts.part(pose, part).world(local.scale(1.0 / 16));
+            Net.runoffDrop(level, HostEnvironment.xyz(at), 1);
+            break;
+        }
     }
 
     static void gunHit(Entity owner, NmBody body, int part, double[] point, float damage) {
-        gunHit(owner, body, part, point, damage, Double.NaN);
+        try (var marks = new BloodMarks.Batch(owner)) {
+            gunHit(marks, body, body.renderState(), part, point, damage, Double.NaN);
+        }
     }
 
-    static void gunHit(Entity owner, NmBody body, int part, double[] point, float damage, double localY) {
-        LimbInjuries.hit(owner, part, damage, localY);
-        add(owner, body, part, point, hitDuration(damage), false, "gun");
+    static void gunHit(BloodMarks.Batch marks, NmBody body, double[] pose, int part, double[] point, float damage, double localY) {
+        LimbInjuries.hit(marks.owner, part, damage, localY);
+        add(marks, body, pose, part, point, hitDuration(damage), false, "gun", 0, Vec3.ZERO);
     }
 
-    public static void sever(Entity owner,NmBody body,int upper) {
+    public static void sever(Entity owner, NmBody body, int upper) {
+        sever(owner, body, upper, null);
+    }
+
+    static void sever(Entity owner, NmBody body, int upper, Wounds.Entry incision) {
         double[] pivot=Skeleton.PIVOT[upper];
         double[] local={-pivot[0]/16*body.size().body,-pivot[1]/16*body.size().body,pivot[2]/16*body.size().body};
         double[] state=body.renderState();
-        double[] point=world(state,1,local);
+        double[] point=world(state,Skeleton.BODY,local);
         boolean continuous = BloodOptions.CONTINUOUS_BLEEDING.get();
-        add(owner,body,1,point,continuous ? 900 : 240,true);
-        // The detached side follows its own native body after separation.
-        add(owner,body,upper,point,continuous ? 480 : 120,true);
-        Wounds.bleed(owner,point,new double[]{0,-1,0},1.5);
+        try (var marks = new BloodMarks.Batch(owner)) {
+            add(marks, body, state, Skeleton.BODY, point, continuous ? 900 : 240, true, "blood", 0, Vec3.ZERO);
+            // Keep a confirmed cut on the detached segment. Only the trunk needs a new stump wound.
+            int lifetime = continuous ? 480 : 120;
+            CompoundTag source = null;
+            if (incision != null && incision.part() != Skeleton.BODY && (incision.part() & ~1) == upper) {
+                var localHit = HostEnvironment.vector(incision.local()).scale(body.size().part(incision.part()));
+                source = findIncision(owner, incision.part(), localHit);
+            }
+            if (source != null) {
+                source.putBoolean("Cut", true);
+                source.putInt("Ticks", Math.max(source.getInt("Ticks"), lifetime));
+                source.putInt("NextDrop", 1);
+                if (source.contains("Until")) {
+                    source.putInt("Total", source.getInt("Ticks"));
+                    source.putLong("Until", owner.level().getGameTime() + source.getInt("Ticks"));
+                }
+            } else {
+                add(marks, body, state, upper, point, lifetime, true, "blood", 0, Vec3.ZERO);
+            }
+        }
+        Wounds.bleed(owner, incision == null ? point : incision.world(), new double[]{0,-1,0}, 1.5);
     }
 
-    private static void add(Entity owner,NmBody body,int part,double[] point,int ticks,boolean cut) {
-        add(owner,body,part,point,ticks,cut,"blood");
-    }
-    private static void add(Entity owner,NmBody body,int part,double[] point,int ticks,boolean cut,String kind) {
-        add(owner, body, part, point, ticks, cut, kind, 0);
+    static void trauma(BloodMarks.Batch marks, NmBody body, double[] pose, Wounds.Entry contact, float damage,
+                       String kind, float radius) {
+        add(marks, body, pose, contact.part(), contact.world(), hitDuration(damage), false, kind, radius, Vec3.ZERO);
     }
 
-    static void trauma(Entity owner, NmBody body, Wounds.Entry contact, float damage, String kind, float radius) {
-        add(owner, body, contact.part(), contact.world(), hitDuration(damage), false, kind, radius);
-    }
-
-    private static void add(Entity owner,NmBody body,int part,double[] point,int ticks,boolean cut,String kind,float traumaRadius) {
+    private static void add(BloodMarks.Batch marks, NmBody body, double[] state, int part, double[] point,
+                            int ticks, boolean cut, String kind, float traumaRadius, Vec3 sweep) {
         if (part < 0 || part >= Skeleton.PARTS) return;
-        double[] state=body.renderState(); int o=part*7;
+        int o=part*7;
         double[] q={state[o+3],state[o+4],state[o+5],state[o+6]};
         double[] local=M.rot(M.qConj(q),M.sub(point,new double[]{state[o],state[o+1],state[o+2]}));
+        double[] tangent = sweep.lengthSqr() == 0 ? null : M.rot(M.qConj(q), HostEnvironment.xyz(sweep));
+        addLocal(marks, body, part, local, ticks, cut, kind, traumaRadius, tangent, null);
+    }
+
+    // A duel can hit the drawn guard pose before the physical body has followed it.
+    // Preserve the ray's bone coordinates instead of projecting the world point a second time.
+    static void blade(Entity owner,NmBody body,int part,double[] local,float damage,Vec3 incision) {
+        boolean puncture=incision.lengthSqr()==0;
+        try (var marks = new BloodMarks.Batch(owner)) {
+            addLocal(marks, body, part, M.mul(local, body.size().part(part)), hitDuration(damage), false,
+                    puncture ? "stab" : "slash", puncture ? 1.1f : 1.65f, null, incision);
+        }
+    }
+
+    /** Reopen the existing incision when the blade clears it, without making another wound. */
+    static void withdraw(Entity owner,BladeHit hit,Vec3 point,Vec3 direction) {
+        if (ImpactMaterial.of(owner).isBone()) return;
+        var w=findIncision(owner,hit.part(),hit.local());
+        if (w==null) return;
+        w.putInt("NextDrop",1);
+        w.putInt("Reopened",8);
+        Wounds.bleed(owner,HostEnvironment.xyz(point),HostEnvironment.xyz(direction),.25+.35*hit.resistance());
+    }
+
+    private static CompoundTag findIncision(Entity owner,int part,Vec3 local) {
+        var wounds=owner.getPersistentData().getList(KEY,Tag.TAG_COMPOUND);
+        for (int i=wounds.size()-1;i>=0;i--) {
+            var w=wounds.getCompound(i);
+            if (w.getInt("Part")==part && !w.getBoolean("Cut")
+                    && local.distanceToSqr(w.getDouble("X"),w.getDouble("Y"),w.getDouble("Z"))<1e-8) return w;
+        }
+        return null;
+    }
+
+    private static void addLocal(BloodMarks.Batch marks, NmBody body, int part, double[] local, int ticks, boolean cut,
+                                 String kind, float traumaRadius, double[] tangent, Vec3 incision) {
+        Entity owner = marks.owner;
         if (!Double.isFinite(local[0] + local[1] + local[2])) return;
         if (ImpactMaterial.of(owner).isBone()) {
-            BloodMarks.addSource(owner,part,local,body.size().part(part),cut,kind,0,traumaRadius);
+            marks.add(part,local,body.size().part(part),cut,kind,0,traumaRadius);
             return;
         }
         boolean continuous = BloodOptions.CONTINUOUS_BLEEDING.get();
@@ -92,11 +189,12 @@ public final class Bleeding {
         wound.putDouble("X",local[0]);wound.putDouble("Y",local[1]);wound.putDouble("Z",local[2]);
         appendSource(wounds,wound);owner.getPersistentData().put(KEY,wounds);
         if(!owner.getPersistentData().contains(RESERVE))owner.getPersistentData().putDouble(RESERVE,1);
-        long seed=BloodMarks.addSource(owner,part,local,body.size().part(part),cut,kind,continuous ? ticks : 0,traumaRadius);
+        long seed = marks.add(part, local, body.size().part(part), cut, kind, continuous ? ticks : 0,
+                traumaRadius, tangent, incision);
         if (!continuous) return;
         wound.putInt("Total", ticks);
         wound.putLong("Until", owner.level().getGameTime() + ticks);
-        wound.putInt("NextDrop", 8);
+        wound.putInt("NextDrop", incision==null ? 8 : 3);
         wound.putLong("Source",seed);
         double scale=16/body.size().part(part);
         wound.put("Flow",BloodRunoff.start(part,new double[]{-local[0]*scale,-local[1]*scale,local[2]*scale}).save());
@@ -121,7 +219,8 @@ public final class Bleeding {
     }
     public static void tick(Entity owner,NmBody body) {
         if (!(owner.level() instanceof ServerLevel level) || !owner.getPersistentData().contains(KEY)) return;
-        tick(owner, level, body.size(), body.severedMask(), body::renderState);
+        tick(owner, level, body.size(), body.severedMask(), () -> owner instanceof net.minecraft.world.entity.Mob mob
+                ? BladeContact.reactingPose(mob,body.renderState()) : body.renderState());
     }
 
     static void tickAnimated(net.minecraft.world.entity.Mob mob) {
@@ -159,6 +258,11 @@ public final class Bleeding {
             if(pressure<=.01f || left<=0 || part<0 || part>=Skeleton.PARTS){wounds.remove(w);continue;}
             w.putInt("Ticks",left);
             float flow=intensity(left,w.contains("Total")?w.getInt("Total"):200)*pressure*(w.getBoolean("Cut")?1.5f:part<=1?1.15f:.8f);
+            int reopened=w.getInt("Reopened");
+            if (reopened>0) {
+                flow*=1+.09f*reopened;
+                w.putInt("Reopened",reopened-1);
+            }
             loss+=flow*.00012;
             if (!runoff) {
                 if ((owner.tickCount + part) % Math.max(6,(int)(6/Math.max(.05f,flow))) != 0 || drops>=4) continue;

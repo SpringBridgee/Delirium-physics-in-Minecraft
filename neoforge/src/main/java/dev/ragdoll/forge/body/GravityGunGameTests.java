@@ -50,6 +50,15 @@ public final class GravityGunGameTests {
             }
             Vec3 raised = CorpseLead.point(body.renderState(), body.size().part(shin), local);
             helper.assertTrue(raised.y > foot.y + .65, "the selected shin did not lift within eight ticks");
+            for (int i = 0; i < 30; i++) {
+                helper.assertTrue(GravityGun.update(corpse, body), "leg detached while hanging");
+                body.tick(false);
+            }
+            Vec3 suspended = CorpseLead.point(body.renderState(), body.size().part(shin), local);
+            helper.assertTrue(suspended.y > body.hipsMc()[1] + .25 && suspended.y > body.headMc()[1] + .55,
+                    "the gun carried the body upright instead of hanging it from the shin");
+            helper.assertTrue(suspended.distanceTo(player.getEyePosition().add(player.getLookAngle().scale(2.7))) < .4,
+                    "the selected shin drifted away from the beam");
             aim(player, player.getEyePosition().add(2.5, .35, -3));
             helper.assertTrue(GravityGun.use(player, GravityGun.Action.DROP), "releasing the grip failed");
             helper.assertTrue(!GravityGun.isHeld(corpse) && body.motionMc()[0] > 4,
@@ -59,6 +68,49 @@ public final class GravityGunGameTests {
             corpse.discard();
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty5x5", batch = "gravity_gun", timeoutTicks = 50)
+    public static void livingBodyHangsFromSelectedLeg(GameTestHelper helper) {
+        // Keep the player's eyes below the test area's barrier ceiling.
+        var mob = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 2, 1));
+        mob.setBaby(false);
+        mob.setNoAi(true);
+        mob.setYRot(0);
+        mob.setYHeadRot(0);
+        mob.setYBodyRot(0);
+        var body = BodyManager.ensure(mob, helper.getLevel()).body;
+        var player = armedPlayer(helper, mob.position().add(0, 0, 2.5));
+        try {
+            var pose = body.renderState();
+            int shin = Skeleton.L_SHIN;
+            var local = new net.minecraft.nbt.CompoundTag();
+            local.putInt("Part", shin);
+            for (int axis = 0; axis < 3; axis++) local.putDouble("Local" + axis,
+                    (Skeleton.LMIN[shin][axis] + Skeleton.LMAX[shin][axis]) * .5);
+            aim(player, CorpseLead.point(pose, body.size().part(shin), local));
+            var hit = GravityGun.pick(player);
+            helper.assertTrue(hit != null && hit.target() == mob && hit.hit().part() == shin, "missed live shin, hit " + (hit == null ? "nothing" : hit.target() + " part " + hit.hit().part()));
+            helper.assertTrue(GravityGun.use(player, GravityGun.Action.GRAB), "failed to hold a live leg");
+            aim(player, player.getEyePosition().add(0, .35, -3));
+            for (int tick = 0; tick < 45; tick++) {
+                helper.assertTrue(GravityGun.update(mob, body), "lost the held mob");
+                body.tick(false);
+            }
+            Vec3 point = CorpseLead.point(body.renderState(), body.size().part(shin), localPoint(hit.hit()));
+            helper.assertTrue(point.y > body.hipsMc()[1] + .2 && point.y > body.headMc()[1] + .5,
+                    "live mob stayed upright when lifted by a leg");
+            helper.assertTrue(GravityGun.use(player, GravityGun.Action.DROP) && !GravityGun.isHeld(mob),
+                    "could not drop the live mob");
+            double before = point.y;
+            for (int tick = 0; tick < 15; tick++) body.tick(false);
+            Vec3 after = CorpseLead.point(body.renderState(), body.size().part(shin), localPoint(hit.hit()));
+            helper.assertTrue(after.y < before - .45, "grip remained after release");
+            helper.succeed();
+        } finally {
+            GravityGun.releaseBy(player);
+            mob.discard();
+        }
     }
 
     @GameTest(template = "empty5x5", batch = "gravity_gun", timeoutTicks = 45)
@@ -92,6 +144,9 @@ public final class GravityGunGameTests {
                 body.tick(false);
             }
             Vec3 near = HostEnvironment.vector(body.hipsMc());
+            var contact = localPoint(pick.hit());
+            double scale = body.size().part(pick.hit().part());
+            Vec3 nearGrip = CorpseLead.point(body.renderState(), scale, contact);
             helper.assertTrue(near.distanceTo(player.getEyePosition()) < 4,
                     "the distant zombie was not pulled close within 22 ticks");
             aim(player, player.getEyePosition().add(3, 1.1, 0));
@@ -100,8 +155,10 @@ public final class GravityGunGameTests {
                 body.tick(false);
             }
             Vec3 moved = HostEnvironment.vector(body.hipsMc());
+            Vec3 delta = CorpseLead.point(body.renderState(), scale, contact).subtract(nearGrip);
+            helper.assertTrue(delta.x > 1.6 && delta.y > .4, "grip lagged behind the beam after eight ticks " + delta);
             helper.assertTrue(moved.x - near.x > 1.6 && moved.y - near.y > .4,
-                    "the zombie did not follow the new direction and height within eight ticks");
+                    "the zombie did not follow the new direction and height within eight ticks " + moved.subtract(near));
         } finally {
             level.setBlockAndUpdate(obstruction, Blocks.AIR.defaultBlockState());
             GravityGun.releaseBy(player);
@@ -208,6 +265,13 @@ public final class GravityGunGameTests {
             mob.discard();
         }
         helper.succeed();
+    }
+
+    private static net.minecraft.nbt.CompoundTag localPoint(Wounds.Entry hit) {
+        var local = new net.minecraft.nbt.CompoundTag();
+        local.putInt("Part", hit.part());
+        for (int axis = 0; axis < 3; axis++) local.putDouble("Local" + axis, hit.local()[axis]);
+        return local;
     }
 
     private static Player armedPlayer(GameTestHelper helper, Vec3 position) {

@@ -1,6 +1,8 @@
 package dev.ragdoll.forge.body;
 
 import dev.ragdoll.entity.PoseSource;
+import dev.ragdoll.forge.CompatOptions;
+import dev.ragdoll.forge.compat.HundredYearsWar;
 import dev.ragdoll.forge.compat.Tacz;
 import dev.ragdoll.nm.McRig;
 import dev.ragdoll.physics.Skeleton;
@@ -16,6 +18,10 @@ public final class HumanoidGun {
 
     public static boolean holding(Mob mob) {
         return ItemPhysics.isTaczGun(mob.getMainHandItem()) && HostTypes.eligible(mob);
+    }
+
+    static boolean usesPose(Mob mob) {
+        return CompatOptions.gunPoses() && holding(mob);
     }
 
     public static boolean pistol(Mob mob) {
@@ -55,7 +61,7 @@ public final class HumanoidGun {
         if (!pistol) height *= McRig.RIFLE_GRIP_REACH / McRig.RIFLE_GRIP_LIFT;
         float yaw = (float) Math.atan2(-forward.x, -forward.z);
         float pitch = (float) Math.atan2(height, Math.max(.02 * pose.size().body, along));
-        if (!pistol) pitch = Math.clamp(pitch, -.80f, .72f);
+        if (!pistol) pitch = net.minecraft.util.Mth.clamp(pitch, -.80f, .72f);
         return new Pose(rear, new Quaternionf().rotationY(yaw).rotateX(pitch));
     }
 
@@ -78,8 +84,15 @@ public final class HumanoidGun {
     }
 
     static Pose held(Mob mob, double[] state, boolean swimming, boolean raised) {
+        boolean left = mob.getMainArm() == HumanoidArm.LEFT;
+        if (!CompatOptions.gunPoses()) {
+            // Capture the ordinary grip before injury changes the arm, retaining the projectile impulse.
+            int part = left ? Skeleton.L_LARM : Skeleton.R_LARM;
+            return new Pose(CorpseEquipment.grip(state, part, left, HostTypes.size(mob).part(part)),
+                    CorpseEquipment.handRotation(state, part));
+        }
         PoseSource pose = PoseSource.fromState(state, HostTypes.size(mob));
-        return held(pose, 1, mob.getMainArm() == HumanoidArm.LEFT, pistol(mob), swimming, raised);
+        return held(pose, 1, left, pistol(mob), swimming, raised);
     }
 
     /** A lowered pistol uses the regular hand transform. */
@@ -106,7 +119,10 @@ public final class HumanoidGun {
     }
 
     static boolean ready(Mob mob) {
-        return mob.isAggressive() || (!mob.level().isClientSide && mob.getTarget() != null);
+        if (mob.isAggressive()) return true;
+        if (mob.level().isClientSide) return false;
+        // A commanded HYW unit can stop pursuing and clear its vanilla target while still aiming.
+        return mob.getTarget() != null || HundredYearsWar.holdingGun(mob) && BodyManager.rangedTarget(mob) != null;
     }
 
     static double elevation(Mob mob, float shotAge, boolean pistol, boolean ready) {

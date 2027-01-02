@@ -2,11 +2,11 @@
 
 <p align="center">
   <b>Minecraft 人形生物的主动布娃娃物理</b><br>
-  <sub>生物受击后会踉跄、撑墙、抓住边缘。NeoForge 0.4.1 已内置 Delirium Physics，只需安装一个 JAR。</sub>
+  <sub>生物受击后会踉跄、撑墙、抓住边缘。NeoForge 0.4.3 已内置 Delirium Physics，只需安装一个 JAR。</sub>
 </p>
 
 <p align="center">
-  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.1-neoforge-1.21.1"><img src="https://img.shields.io/badge/NeoForge-0.4.1-2ea44f" alt="NeoForge 0.4.1"></a>
+  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.3-neoforge-1.21.1"><img src="https://img.shields.io/badge/NeoForge-0.4.3-2ea44f" alt="NeoForge 0.4.3"></a>
   <img src="https://img.shields.io/badge/Minecraft-1.21.1-62b47a" alt="Minecraft 1.21.1">
   <img src="https://img.shields.io/badge/NeoForge-21.1.262%2B-e04e14" alt="NeoForge 21.1.262+">
   <img src="https://img.shields.io/badge/Windows-x64-0078d4" alt="Windows x64">
@@ -14,17 +14,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.1.jar"><b>下载 NeoForge 0.4.1 · Windows x64 JAR</b></a>
-  &nbsp;·&nbsp; <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.1-neoforge-1.21.1">发布说明</a>
+  <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.3.jar"><b>下载 NeoForge 0.4.3 · Windows x64 JAR</b></a>
+  &nbsp;·&nbsp; <a href="https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.3-neoforge-1.21.1">发布说明</a>
   &nbsp;·&nbsp; <a href="docs/install.md#中文安装说明"><b>安装说明</b></a>
   &nbsp;·&nbsp; <a href="#当前进度">当前进度</a>
   &nbsp;·&nbsp; <a href="README.md">English</a>
 </p>
 
+> **0.4.3** 加入成年牛物理和六段动捕起身动作。打开暂停菜单里的僵尸图标，可以预览模型并分别调整各模组的联动选项。
+
 | Minecraft | 加载器 | Java | 源码分支 | Windows x64 下载 |
 | --- | --- | --- | --- | --- |
-| 1.21.1 | NeoForge 21.1.262+ | 21 | [`1.21.1`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/1.21.1) | [NeoForge 0.4.1 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.1.jar) |
-| 1.20.1 | Forge 47.2+ | 17 | [`main`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/main) | [Forge 0.4.1 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1/active-ragdoll-forge-0.4.1.jar) |
+| 1.21.1 | NeoForge 21.1.262+ | 21 | [`1.21.1`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/1.21.1) | [NeoForge 0.4.3 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.3.jar) |
+| 1.20.1 | Forge 47.2+ | 17 | [`main`](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/tree/main) | [Forge 0.4.3 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3/active-ragdoll-forge-0.4.3.jar) |
 
 <p align="center">
   <img src="docs/media/hero.gif" width="640" alt="僵尸被推下墙，伸手抓住边缘挂住，然后松手落地">
@@ -77,7 +79,7 @@
 [Delirium Physics](https://github.com/PVCPC/delirium-physics) 将 Euphoria 风格的角色物理带到 Minecraft。推挤、箭矢和爆炸会让生物尝试踏步稳住身体，失足时还会伸手抓住边沿。NeoForge 也支持在平时使用动画，受击时切换到物理模拟。
 
 > [!IMPORTANT]
-> **把 [active-ragdoll-neoforge-1.21.1-0.4.1.jar](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.1.jar) 放进游戏实例的 `mods/` 文件夹，启动 NeoForge 即可。** 模组会离线解压并校验内置物理引擎。升级时先移走旧版 Active Ragdoll JAR，保留已有配置和本机数据。联机时，服务端和所有客户端都装同一版本的 JAR。
+> **把 [active-ragdoll-neoforge-1.21.1-0.4.3.jar](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.3.jar) 放进游戏实例的 `mods/` 文件夹，启动 NeoForge 即可。** 模组会离线解压并校验内置物理引擎。升级时先移走旧版 Active Ragdoll JAR，保留已有配置和本机数据。联机时，服务端和所有客户端都装同一版本的 JAR。
 
 > [!NOTE]
 > **本项目几乎 100% 由 AI 编写**（[Claude Code](https://claude.com/claude-code) 和 Codex）。作者本人不会编程，只负责提需求、进游戏测试和反馈问题。难免有粗糙的地方。
@@ -85,7 +87,7 @@
 
 ## 当前进度
 
-[NeoForge 0.4.1 更新记录](CHANGELOG.md#neoforge-1211-v041) · [安装、升级和配置](docs/install.md#中文安装说明) · [所有版本](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases)
+[NeoForge 0.4.3 更新记录](CHANGELOG.md#neoforge-1211-v043) · [安装、升级和配置](docs/install.md#中文安装说明) · [所有版本](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases)
 
 Minecraft Java 1.21.1 · NeoForge 21.1.262+ · 64 位 Java 21 · Windows x64 · 支持 x86-64-v3（含 AVX2 和 FMA）的处理器。已在 NeoForge 21.1.262 上验证单人存档重启和本机双进程联机，跨机器联机尚未验证。
 
@@ -97,7 +99,7 @@ Minecraft Java 1.21.1 · NeoForge 21.1.262+ · 64 位 Java 21 · Windows x64 · 
 - 按命中部位做受击反应（空手、武器）；箭会留在身上并出血；爆炸
 - 持续出血在新配置中默认开启。可在单人世界内的模组菜单关闭，服务器可在 `config/activeragdoll-server.toml` 设置 `continuousBleeding = false`。开启后，普通伤口滴血约 10–30 秒，断肢切口最长约 45 秒。血液随当前姿态沿体表向低处流动，路径最长一格，可浸染衣物和护甲，并在地面形成有限大小的血泊。出血计时和体表血迹随实体保存，地面血迹沿用客户端清理规则。
 - 骷髅、流浪者和凋零骷髅默认使用黑色伤痕和各自材质颜色的骨屑。打开单人世界设置里的「骷髅通用出血」，或在同一服务器配置文件中设置 `skeletonBlood = true`，可为新伤口恢复通用出血效果。
-- 倒地后可以从俯卧或仰卧起身。本机模式可选用自己导出的起身片段。
+- [六段 CMU 动捕](docs/dev.md#get-up-clips)覆盖俯卧、仰卧和左右侧卧。起身途中受到轻击时，生物可以迈步稳住身体。
 - 使用原版拴绳拖拽尸体，可将不同肢体分别拴到栅栏上。栅栏拴绳会随尸体存档。[操作说明](docs/corpse-leads.md)
 - 内置的 [Delirium SDK](native-patches/README.md) 支持撞击伤害。活体布娃娃高速撞墙或砸地时会受伤，同一次落地只扣一次血。
 - 爆炸、锐器和高速撞击断肢可以分别开关。撞击和爆炸血迹按伤害量改变范围和密度，撞击痕迹集中在接触部位。
@@ -113,8 +115,10 @@ Minecraft Java 1.21.1 · NeoForge 21.1.262+ · 64 位 Java 21 · Windows x64 · 
 
 ## 已知限制
 
+- 此版本中，《百年战争》0.8.1r-fix2 与 Better Mob Combat 1.3.4 同时安装会导致启动失败。使用该版《百年战争》时可搭配 Better Combat 2.4.0，请移除 Better Mob Combat 1.3.4。
+
 - 开源替代参数和本机导出在体型、受击和起身等细节上有差异。大角度转身有时需要多迈几步。
-- 支持僵尸、骷髅及变体、猪灵、掠夺者等人形生物。部分生物与《百年战争》联动的实机测试较少。联动回归使用 NeoForge 1.21.1 版 TaCZ 1.2.0-hotfix2 和《百年战争》0.8.1r-fix2。
+- 支持僵尸、骷髅及变体、猪灵、掠夺者等人形生物，以及成年牛。部分生物与《百年战争》联动的实机测试较少。联动回归使用 NeoForge 1.21.1 版 TaCZ 1.2.0-hotfix2 和《百年战争》0.8.1r-fix2。
 - Fabric 0.3.1 的功能较少，不支持独立启动、骷髅和 TACZ。
 
 ## 游玩

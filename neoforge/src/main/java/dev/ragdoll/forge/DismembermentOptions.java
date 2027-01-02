@@ -16,11 +16,11 @@ public final class DismembermentOptions {
         MODE = builder.comment("Legacy settings for worlds without explicit trigger overrides.")
                 .defineEnum("dismembermentMode", Mode.OFF);
         EXPLOSIONS = builder.comment("Explosions sever nearby exposed limbs. DEFAULT inherits the legacy setting.")
-                .defineEnum("explosionDismemberment", Override.DEFAULT);
+                .defineEnum("explosionDismemberment", Override.ON);
         BLADES = builder.comment("Sword and axe blows can sever the limb they hit. DEFAULT inherits the legacy setting.")
                 .defineEnum("bladeDismemberment", Override.DEFAULT);
         IMPACTS = builder.comment("Extreme wall impacts and landings can sever a limb. DEFAULT is off.")
-                .defineEnum("impactDismemberment", Override.DEFAULT);
+                .defineEnum("impactDismemberment", Override.ON);
         SERVER = builder.build();
     }
 

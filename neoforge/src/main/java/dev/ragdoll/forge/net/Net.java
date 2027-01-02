@@ -3,8 +3,8 @@ package dev.ragdoll.forge.net;
 import dev.ragdoll.forge.RagdollForge;
 import dev.ragdoll.forge.body.AnimationFrames;
 import dev.ragdoll.forge.body.GravityGun;
+import dev.ragdoll.forge.body.BladeHit;
 import dev.ragdoll.forge.body.ImpactMaterial;
-import dev.ragdoll.forge.body.ItemPhysics;
 import dev.ragdoll.forge.body.ItemPickup;
 import dev.ragdoll.physics.Skeleton;
 import net.minecraft.network.FriendlyByteBuf;
@@ -38,14 +38,15 @@ public final class Net {
         registrar.playToServer(GravityAction.TYPE, GravityAction.CODEC, GravityAction::handle);
         registrar.playToServer(PickUpItem.TYPE, PickUpItem.CODEC, PickUpItem::handle);
         registrar.playToClient(ItemPose.TYPE, ItemPose.CODEC, ItemPose::handle);
-        registrar.playToServer(ItemShapeProfile.TYPE, ItemShapeProfile.CODEC, ItemShapeProfile::handle);
         event.registrar("2").playToClient(AnimationGait.TYPE, AnimationGait.CODEC, AnimationGait::handle);
         registrar.playToClient(State.TYPE, State.CODEC, State::handle);
+        event.registrar("3").playToClient(Blade.TYPE, Blade.CODEC, Blade::handle);
+        event.registrar("3").playToClient(Impact.TYPE, Impact.CODEC, Impact::handle);
         registrar.playToClient(Shot.TYPE, Shot.CODEC, Shot::handle);
         registrar.playToClient(CorpseCreated.TYPE, CorpseCreated.CODEC, CorpseCreated::handle);
         registrar.playToClient(Drop.TYPE, Drop.CODEC, Drop::handle);
         registrar.playToClient(Wounds.TYPE, Wounds.CODEC, Wounds::handle);
-        registrar.playToClient(Blood.TYPE, Blood.CODEC, Blood::handle);
+        event.registrar("3").playToClient(Blood.TYPE, Blood.CODEC, Blood::handle);
         registrar.playToClient(Marks.TYPE, Marks.CODEC, Marks::handle);
     }
 
@@ -118,46 +119,6 @@ public final class Net {
         }
     }
 
-    public record ItemShapeProfile(String key, float x, float y, float z, List<ItemPhysics.Part> parts) implements CustomPacketPayload {
-        public static final Type<ItemShapeProfile> TYPE = payload("item_shape_profile");
-        static final StreamCodec<FriendlyByteBuf, ItemShapeProfile> CODEC = StreamCodec.ofMember(ItemShapeProfile::write, ItemShapeProfile::read);
-        @Override public Type<ItemShapeProfile> type() { return TYPE; }
-
-        void write(FriendlyByteBuf buf) {
-            buf.writeUtf(key, 160);
-            buf.writeFloat(x);
-            buf.writeFloat(y);
-            buf.writeFloat(z);
-            buf.writeVarInt(parts.size());
-            for (var p : parts) {
-                buf.writeFloat(p.x());
-                buf.writeFloat(p.y());
-                buf.writeFloat(p.z());
-                buf.writeFloat(p.width());
-                buf.writeFloat(p.length());
-                buf.writeFloat(p.depth());
-                buf.writeFloat(p.radius());
-            }
-        }
-        static ItemShapeProfile read(FriendlyByteBuf buf) {
-            String key = buf.readUtf(160);
-            float x = buf.readFloat(), y = buf.readFloat(), z = buf.readFloat();
-            int count = buf.readVarInt();
-            if (count < 1 || count > 10) return new ItemShapeProfile("", 0, 0, 0, List.of());
-            List<ItemPhysics.Part> parts = new ArrayList<>(count);
-            for (int i = 0; i < count; i++) {
-                parts.add(new ItemPhysics.Part(buf.readFloat(), buf.readFloat(), buf.readFloat(),
-                        buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat()));
-            }
-            return new ItemShapeProfile(key, x, y, z, parts);
-        }
-        static void handle(ItemShapeProfile message, IPayloadContext ctx) {
-            if (ctx.player() instanceof ServerPlayer && !message.key.isEmpty()) {
-                ItemPhysics.registerShapeProfile(message.key, message.x, message.y, message.z, message.parts);
-            }
-        }
-    }
-
     /** Remote entities do not accumulate the authoritative walkDist while interpolating network positions. */
     public record AnimationGait(int id, AnimationFrames.Gait gait) implements CustomPacketPayload {
         public static final Type<AnimationGait> TYPE = payload("animation_gait");
@@ -217,6 +178,51 @@ public final class Net {
 
         static void handle(State msg, IPayloadContext ctx) {
             dev.ragdoll.forge.client.ClientNet.state(msg.id, msg.state, msg.combatAllowed, msg.shotAge, msg.severed);
+        }
+    }
+
+    public record Blade(int attacker, long start, dev.ragdoll.forge.body.DuelPose.Path path) implements CustomPacketPayload {
+        public static final Type<Blade> TYPE = payload("blade");
+        static final StreamCodec<FriendlyByteBuf, Blade> CODEC = StreamCodec.ofMember(Blade::write, Blade::read);
+        @Override public Type<Blade> type() { return TYPE; }
+
+        void write(FriendlyByteBuf buf) {
+            buf.writeVarInt(attacker).writeVarLong(start);
+            buf.writeEnum(path.move());
+            buf.writeFloat(path.yaw()).writeFloat(path.slope()).writeFloat(path.length()).writeBoolean(path.left()).writeBoolean(path.support()).writeFloat(path.loadRatio());
+        }
+        static Blade read(FriendlyByteBuf buf) {
+            return new Blade(buf.readVarInt(), buf.readVarLong(), new dev.ragdoll.forge.body.DuelPose.Path(
+                    buf.readEnum(dev.ragdoll.forge.body.BladeMotion.class), buf.readFloat(), buf.readFloat(),
+                    buf.readFloat(), buf.readBoolean(), buf.readBoolean(), buf.readFloat()));
+        }
+        static void handle(Blade msg, IPayloadContext ctx) {
+            dev.ragdoll.forge.client.BladePose.receive(msg);
+        }
+    }
+
+    public record Impact(int attacker, int victim, long tick, BladeHit hit) implements CustomPacketPayload {
+        public static final Type<Impact> TYPE = payload("impact");
+        static final StreamCodec<FriendlyByteBuf, Impact> CODEC = StreamCodec.ofMember(Impact::write, Impact::read);
+        @Override public Type<Impact> type() { return TYPE; }
+
+        void write(FriendlyByteBuf buf) {
+            buf.writeVarInt(attacker).writeVarInt(victim).writeVarLong(tick);
+            buf.writeByte(hit.part());
+            buf.writeVector3f(hit.local().toVector3f());
+            buf.writeVector3f(hit.inset().toVector3f());
+            buf.writeVector3f(hit.force().toVector3f());
+            buf.writeFloat(hit.phase()).writeFloat(hit.fraction());
+            buf.writeEnum(hit.motion());
+            buf.writeFloat(hit.strain());
+        }
+        static Impact read(FriendlyByteBuf buf) {
+            return new Impact(buf.readVarInt(),buf.readVarInt(),buf.readVarLong(),
+                    new BladeHit(buf.readUnsignedByte(),new Vec3(buf.readVector3f()),new Vec3(buf.readVector3f()),
+                            new Vec3(buf.readVector3f()),buf.readFloat(),buf.readFloat(),buf.readEnum(dev.ragdoll.forge.body.BladeMotion.class),buf.readFloat()));
+        }
+        static void handle(Impact msg, IPayloadContext ctx) {
+            dev.ragdoll.forge.client.BladePose.receive(msg);
         }
     }
 
@@ -292,31 +298,69 @@ public final class Net {
             dev.ragdoll.forge.client.ClientNet.wounds(msg.id, msg.arrows);
         }
     }
-   public static void blood(net.minecraft.server.level.ServerLevel level,double[] at,double[] velocity,int count) {
-      blood(level, at, velocity, count, false, ImpactMaterial.BLOOD);
+   // The former runoff byte used 0/1. Keep those values and the packet length for ordinary hits and drips.
+   public enum Burst {
+      IMPACT, RUNOFF, SLASH;
+
+      public static Burst melee(String kind) {
+         return "slash".equals(kind) ? SLASH : IMPACT;
+      }
    }
-   public static void impactBurst(net.minecraft.server.level.ServerLevel level, double[] at, double[] velocity, int count, ImpactMaterial material) {
-      blood(level, at, velocity, count, false, material);
+
+   public static void blood(net.minecraft.server.level.ServerLevel level,double[] at,double[] velocity,int count) {
+      blood(level, at, velocity, count, Burst.IMPACT, ImpactMaterial.BLOOD, Vec3.ZERO);
+   }
+   public static void impactBurst(net.minecraft.server.level.ServerLevel level, double[] at, double[] velocity, int count, ImpactMaterial material, Burst burst, Vec3 sweep) {
+      blood(level, at, velocity, count, burst, material, material.isBone() ? Vec3.ZERO : sweep);
    }
    public static void runoffDrop(net.minecraft.server.level.ServerLevel level, double[] at, int count) {
-      blood(level, at, new double[]{0, -.025, 0}, count, true, ImpactMaterial.BLOOD);
+      blood(level, at, new double[]{0, -.025, 0}, count, Burst.RUNOFF, ImpactMaterial.BLOOD, Vec3.ZERO);
    }
-   private static void blood(net.minecraft.server.level.ServerLevel level,double[] at,double[] velocity,int count, boolean runoff, ImpactMaterial material) {
+   private static void blood(net.minecraft.server.level.ServerLevel level,double[] at,double[] velocity,int count, Burst burst, ImpactMaterial material, Vec3 sweep) {
       if(at==null || !Double.isFinite(at[0]+at[1]+at[2]+velocity[0]+velocity[1]+velocity[2])) return;
       long seed=level.random.nextLong();
-      if (!runoff && !material.isBone()) dev.ragdoll.forge.body.BloodSplashes.burst(level,at,velocity,count,seed);
+      if (burst != Burst.RUNOFF && !material.isBone()) dev.ragdoll.forge.body.BloodSplashes.burst(level,at,velocity,count,seed);
 
       PacketDistributor.sendToPlayersNear(level, null, at[0], at[1], at[2], 48,
-         new Blood(level.dimension().location(),at[0],at[1],at[2],(float)velocity[0],(float)velocity[1],(float)velocity[2],Math.max(1,Math.min(32,count)),seed,runoff,material));
+         new Blood(level.dimension().location(),at[0],at[1],at[2],(float)velocity[0],(float)velocity[1],(float)velocity[2],Math.max(1,Math.min(32,count)),seed,burst,material,sweep));
    }
    public record Blood(ResourceLocation dimension,double x,double y,double z,float vx,float vy,float vz,int count,long seed,
-                       boolean runoff, ImpactMaterial material) implements CustomPacketPayload {
+                       Burst burst, ImpactMaterial material, Vec3 sweep) implements CustomPacketPayload {
         public static final Type<Blood> TYPE = payload("blood");
         static final StreamCodec<FriendlyByteBuf, Blood> CODEC = StreamCodec.ofMember(Blood::write, Blood::read);
         @Override public Type<Blood> type() { return TYPE; }
 
-      void write(FriendlyByteBuf b) {b.writeResourceLocation(dimension);b.writeDouble(x);b.writeDouble(y);b.writeDouble(z);b.writeFloat(vx);b.writeFloat(vy);b.writeFloat(vz);b.writeByte(count);b.writeLong(seed);b.writeBoolean(runoff);b.writeEnum(material);}
-      static Blood read(FriendlyByteBuf b) {return new Blood(b.readResourceLocation(),b.readDouble(),b.readDouble(),b.readDouble(),b.readFloat(),b.readFloat(),b.readFloat(),b.readUnsignedByte(),b.readLong(),b.readBoolean(),b.readEnum(ImpactMaterial.class));}
+      public Blood(ResourceLocation dimension, double x, double y, double z, float vx, float vy, float vz,
+                   int count, long seed, Burst burst, ImpactMaterial material) {
+         this(dimension, x, y, z, vx, vy, vz, count, seed, burst, material, Vec3.ZERO);
+      }
+
+      void write(FriendlyByteBuf b) {
+         b.writeResourceLocation(dimension);
+         b.writeDouble(x).writeDouble(y).writeDouble(z);
+         b.writeFloat(vx).writeFloat(vy).writeFloat(vz).writeByte(count).writeLong(seed);
+         b.writeEnum(burst);
+         b.writeEnum(material);
+         // Optional trailing direction. Never repurpose the velocity that drives physical droplets.
+         if (burst == Burst.SLASH && sweep.lengthSqr() > 0) {
+            b.writeByte((int) Math.round(sweep.x * 127));
+            b.writeByte((int) Math.round(sweep.y * 127));
+            b.writeByte((int) Math.round(sweep.z * 127));
+         }
+      }
+
+      static Blood read(FriendlyByteBuf b) {
+         var dimension = b.readResourceLocation();
+         double x = b.readDouble(), y = b.readDouble(), z = b.readDouble();
+         float vx = b.readFloat(), vy = b.readFloat(), vz = b.readFloat();
+         int count = b.readUnsignedByte();
+         long seed = b.readLong();
+         var burst = b.readEnum(Burst.class);
+         var material = b.readEnum(ImpactMaterial.class);
+         Vec3 sweep = burst == Burst.SLASH && b.isReadable(3)
+                 ? new Vec3(b.readByte(), b.readByte(), b.readByte()).normalize() : Vec3.ZERO;
+         return new Blood(dimension, x, y, z, vx, vy, vz, count, seed, burst, material, sweep);
+      }
         static void handle(Blood msg, IPayloadContext ctx) {
             dev.ragdoll.forge.client.ClientBlood.spawn(msg);
         }

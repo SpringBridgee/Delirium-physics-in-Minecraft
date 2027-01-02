@@ -100,7 +100,7 @@ public final class RagdollModel {
 
     /** Whether an entity is drawn as a skeleton (thin limbs, 64x32 skin). */
     public static boolean slim(net.minecraft.world.entity.Entity entity) {
-        return entity instanceof net.minecraft.world.entity.monster.AbstractSkeleton;
+        return dev.ragdoll.forge.body.ImpactMaterial.skeletonModel(entity);
     }
     private static ModelPart[] piglinParts;
    public static ModelPart[] piglinParts() {

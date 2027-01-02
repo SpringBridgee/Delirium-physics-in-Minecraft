@@ -1,5 +1,6 @@
 # Build from the 1.21.1 branch. Only -Install changes a game instance.
-param([switch]$Install, [switch]$AssembleOnly, [string]$StandaloneSdkZip)
+param([switch]$Install, [switch]$AssembleOnly, [string]$StandaloneSdkZip,
+      [string]$CowSdkJar, [string]$CowSdkDll, [switch]$Offline)
 $ErrorActionPreference = 'Stop'
 $local = Join-Path $PSScriptRoot 'local.ps1'
 if (Test-Path -LiteralPath $local) { . $local }
@@ -8,7 +9,10 @@ if ($env:ACTIVERAGDOLL_GRADLE_HOME) { $env:GRADLE_USER_HOME = $env:ACTIVERAGDOLL
 if ($Install -and !$env:ACTIVERAGDOLL_NEOFORGE_MODS) { throw 'Set ACTIVERAGDOLL_NEOFORGE_MODS to your NeoForge 1.21.1 mods directory.' }
 $root = Split-Path -Parent $PSScriptRoot
 $tasks = @('assemble', 'verifyPublicJar', '--console=plain')
-if (!$AssembleOnly) { $tasks += 'test' }
+if (!$AssembleOnly) { $tasks += @('test','verifyPhysics') }
+if ($Offline) { $tasks += '--offline' }
+if ($CowSdkJar) { $tasks += "-PcowSdkJar=$((Resolve-Path -LiteralPath $CowSdkJar).Path)" }
+if ($CowSdkDll) { $tasks += "-PcowSdkDll=$((Resolve-Path -LiteralPath $CowSdkDll).Path)" }
 if ($StandaloneSdkZip) { $tasks += "-PstandaloneSdkZip=$((Resolve-Path -LiteralPath $StandaloneSdkZip).Path)" }
 Push-Location -LiteralPath $root
 try {

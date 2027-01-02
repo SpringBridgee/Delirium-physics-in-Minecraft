@@ -29,6 +29,7 @@ public final class ClientBlood {
     private static final int FRAGMENT_LIFETIME = 240;
     private static final DustParticleOptions MIST = new DustParticleOptions(new Vector3f(.45f, .02f, .02f), 1);
     private static final DustParticleOptions SUBTLE_MIST = new DustParticleOptions(new Vector3f(.45f, .02f, .02f), .60f);
+    private static final DustParticleOptions SLASH_MIST = new DustParticleOptions(new Vector3f(.64f, .018f, .012f), 1.28f);
     private static final ResourceLocation WHITE_TEXTURE = ResourceLocation.fromNamespaceAndPath("minecraft", "textures/misc/white.png");
     private static final ArrayDeque<Drop> DROPS=new ArrayDeque<>();
     private static final ArrayDeque<Stain> STAINS=new ArrayDeque<>();
@@ -117,27 +118,68 @@ public final class ClientBlood {
         for(int i=0;i<Math.min(32,msg.count());i++) {
             if(DROPS.size()>=MAX_DROPS)DROPS.removeFirst();
             Vec3 v=new Vec3(msg.vx()+(random.nextDouble()-.5)*spread,msg.vy()+random.nextDouble()*spread,msg.vz()+(random.nextDouble()-.5)*spread);
-            boolean runoff = msg.runoff();
+            boolean runoff = msg.burst() == Net.Burst.RUNOFF;
             float radius = (runoff ? .022f : .012f) + random.nextFloat() * (runoff ? .016f : .013f);
             if (msg.material().isBone()) radius *= 1.55f;
             DROPS.addLast(new Drop(p,v,radius,random.nextLong(),light,runoff,msg.material()));
         }
     }
-    private static void spawnMist(ClientLevel level, Vec3 at, Net.Blood msg) {
-        // Impact packets use count = round(10 * strength) + 2. One or two drops are passive bleeding.
+    static int mistCount(Net.Blood msg, boolean subtle) {
+        if (msg.count() <= 2 || msg.burst() == Net.Burst.RUNOFF) return 0;
+        if (msg.burst() == Net.Burst.SLASH && !msg.material().isBone()) return subtle ? 6 : 18;
         int count = (int) Math.round((Math.min(32, msg.count()) - 2) * .6) + 1;
+        return subtle ? (count + 1) / 2 : count;
+    }
+
+    private static void spawnMist(ClientLevel level, Vec3 at, Net.Blood msg) {
         boolean subtle = BloodOptions.SUBTLE_BLOOD_MIST.get();
+        int count = mistCount(msg, subtle);
+        if (msg.burst() == Net.Burst.SLASH && !msg.material().isBone()) {
+            slashMist(level, at, msg, count, subtle);
+            return;
+        }
         DustParticleOptions particle = subtle ? SUBTLE_MIST : MIST;
         if (msg.material().isBone()) {
             int color = boneColor(msg.material(), true);
             particle = new DustParticleOptions(new Vector3f(red(color), green(color), blue(color)), subtle ? .43f : .72f);
         }
-        if (subtle) count = (count + 1) / 2;
         var random = RandomSource.create(msg.seed());
         for (int i = 0; i < count; i++) {
             level.addParticle(particle, at.x + random.nextGaussian() * .08,
                     at.y + random.nextGaussian() * .08, at.z + random.nextGaussian() * .08,
                     random.nextGaussian() * .02, random.nextGaussian() * .02, random.nextGaussian() * .02);
+        }
+    }
+
+    // Distribute dust across the cut, perpendicular to the incoming blow. Vanilla dust
+    // normalizes velocity, so the initial positions also define the width of the fan.
+    private static void slashMist(ClientLevel level, Vec3 at, Net.Blood msg, int count, boolean subtle) {
+        var random = RandomSource.create(msg.seed());
+        double length = Math.hypot(msg.vx(), msg.vz());
+        double nx = length > 1e-5 ? msg.vx() / length : 0;
+        double nz = length > 1e-5 ? msg.vz() / length : 1;
+        Vec3 sweep = msg.sweep();
+        boolean directed = sweep.lengthSqr() > 0;
+        double tilt = random.nextBoolean() ? .16 : -.16;
+        double scale = subtle ? .58 : 1;
+        for (int i = 0; i < count; i++) {
+            double t = 2 * (i + random.nextDouble()) / count - 1;
+            double side = t * .49 * scale;
+            double out = (.04 + random.nextDouble() * .14) * scale;
+            double rise = ((directed ? 0 : tilt * t) + random.nextGaussian() * .062) * scale;
+            var dust = subtle ? SUBTLE_MIST : (i % 3 == 0 || Math.abs(t) > .78) ? MIST : SLASH_MIST;
+            if (directed) {
+                // Keep the same particle count, bias the fan and its motion toward the end of the stroke.
+                double along = (t * .49 + .23) * scale;
+                double speed = .76 + t * .58;
+                double scatter = random.nextGaussian() * .06 * scale;
+                level.addParticle(dust, at.x + nx * out + sweep.x * along - nz * scatter,
+                        at.y + sweep.y * along + rise, at.z + nz * out + sweep.z * along + nx * scatter,
+                        nx * .32 + sweep.x * speed, .08 + sweep.y * speed, nz * .32 + sweep.z * speed);
+            } else {
+                level.addParticle(dust, at.x + nx * out - nz * side, at.y + rise, at.z + nz * out + nx * side,
+                        nx * .32 - nz * t * .95, .08 + rise * 1.3, nz * .32 + nx * t * .95);
+            }
         }
     }
 

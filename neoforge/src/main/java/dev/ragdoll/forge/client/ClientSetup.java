@@ -37,6 +37,7 @@ public final class ClientSetup {
 
         @SubscribeEvent
         public static void renderers(EntityRenderersEvent.RegisterRenderers event) {
+            event.registerEntityRenderer(RagdollForge.COW_BODY.get(), CowBodyRenderer::new);
             event.registerEntityRenderer(RagdollForge.RAGDOLL.get(), RagdollRenderer::new);
             event.registerEntityRenderer(RagdollForge.DROPPED_WEAPON.get(), DroppedWeaponRenderer::new);
         }
@@ -64,7 +65,9 @@ public final class ClientSetup {
         private GameEvents() {}
 
         @SubscribeEvent
-        public static void renderBlood(net.neoforged.neoforge.client.event.RenderLevelStageEvent event) {ClientBlood.render(event);}
+        public static void renderBlood(net.neoforged.neoforge.client.event.RenderLevelStageEvent event) {
+            if (!ShaderPass.shadows()) ClientBlood.render(event);
+        }
 
         @SubscribeEvent
         public static void gravityInput(InputEvent.InteractionKeyMappingTriggered event) {

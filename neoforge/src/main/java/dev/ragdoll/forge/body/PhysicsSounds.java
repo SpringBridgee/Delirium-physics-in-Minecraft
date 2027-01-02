@@ -205,8 +205,7 @@ public final class PhysicsSounds {
     }
 
     private static boolean isSkeleton(Entity owner) {
-        if (owner instanceof AbstractSkeleton) return true;
-        return owner instanceof RagdollEntity corpse && corpse.skeletonSkin();
+        return ImpactMaterial.skeletonModel(owner);
     }
 
     private static SoundEvent armorSound(Entity owner) {

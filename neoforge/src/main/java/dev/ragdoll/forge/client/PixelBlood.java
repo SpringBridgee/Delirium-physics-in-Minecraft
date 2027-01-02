@@ -39,6 +39,28 @@ final class PixelBlood {
             new Cell(-1, 0, 0, true), new Cell(0, 0, 0, true), new Cell(1, 1, 0, true),
             new Cell(0, 1, 3), new Cell(-1, 1, 7), new Cell(1, 0, 12), new Cell(0, 2, 19),
             new Cell(1, 2, 27), new Cell(-2, 0, 37), new Cell(0, -1, 48));
+    // Keep punctures and the existing 12/13-texel budget for slashes. A blade
+    // paints the whole line on contact, then a few isolated pixels wick out.
+    private static final List<Cell> SKIN_PUNCTURE = extend(PUNCTURE, new Cell(-1, 1, 31), new Cell(2, 0, 44));
+    private static final List<Cell> SKIN_SLASH = List.of(
+            new Cell(-3, 0, 0, true), new Cell(-2, 0, 0, true), new Cell(-1, 0, 0, true),
+            new Cell(0, 0, 0, true), new Cell(1, 0, 0, true), new Cell(2, 0, 0, true), new Cell(3, 0, 0, true),
+            new Cell(-2, -1, 3), new Cell(1, 1, 7), new Cell(-1, -1, 15), new Cell(2, 1, 28), new Cell(1, 2, 46));
+    private static final List<Cell> SKIN_SLASH_EXTRA = extend(SKIN_SLASH, new Cell(0, 1, 39));
+
+    // First octant (U+V). The four quarter turns of the straight and diagonal templates
+    // cover all eight directions without allocating a list for every visible wound each frame.
+    private static final List<Cell> DIAGONAL = diagonal(SKIN_SLASH);
+    private static final List<Cell> DIAGONAL_EXTRA = diagonal(SKIN_SLASH_EXTRA);
+
+    private static List<Cell> diagonal(List<Cell> cells) {
+        return cells.stream().map(cell -> new Cell(cell.u, cell.v + cell.u, cell.delay, cell.core)).toList();
+    }
+
+    static List<Cell> diagonalSlash(long seed) {
+        return (seed & 4) == 0 ? DIAGONAL : DIAGONAL_EXTRA;
+    }
+
     static final int FLOW_START = 60;
     private static final int[][] NEIGHBORS = {{0, 1}, {1, 0}, {0, -1}, {-1, 0}};
 
@@ -48,6 +70,20 @@ final class PixelBlood {
         return switch (kind) {
             case "arrow", "gun" -> PUNCTURE;
             case "slash" -> SLASH;
+            default -> SPLASH;
+        };
+    }
+
+    private static List<Cell> extend(List<Cell> base, Cell... extra) {
+        var cells = new ArrayList<>(base);
+        cells.addAll(List.of(extra));
+        return List.copyOf(cells);
+    }
+
+    static List<Cell> skinCells(String kind, long seed) {
+        return switch (kind) {
+            case "arrow", "gun" -> SKIN_PUNCTURE;
+            case "slash" -> (seed & 4) == 0 ? SKIN_SLASH : SKIN_SLASH_EXTRA;
             default -> SPLASH;
         };
     }
@@ -64,6 +100,9 @@ final class PixelBlood {
         double worldY(int u, int v);
 
         default boolean connects(Point from, Point to) { return true; }
+        default void deposited(Point point) {}
+        default int stepTicks(int count) { return 13 + count * 8; }
+        default int retryUntil() { return FLOW_START + 30; }
     }
 
     static int flowLength(long seed) {
@@ -75,13 +114,18 @@ final class PixelBlood {
         return 8 + variation % 4;
     }
 
-    static final class Flow {
+    static class Flow {
         final List<Point> trail = new ArrayList<>();
         private final int limit;
-        private int nextTick = FLOW_START;
+        private int nextTick;
 
         Flow(int limit) {
+            this(limit, FLOW_START);
+        }
+
+        Flow(int limit, int firstTick) {
             this.limit = limit;
+            nextTick = firstTick;
         }
 
         void advance(List<Cell> spread, long seed, long age, Height height) {
@@ -103,11 +147,12 @@ final class PixelBlood {
                 }
                 if (next == null) {
                     // On a horizontal or clipped face, retry at most once per ten ticks during the fresh stage.
-                    nextTick = age < FLOW_START + 30 ? (int) age + 10 : Integer.MAX_VALUE;
+                    nextTick = age < height.retryUntil() ? (int) age + 10 : Integer.MAX_VALUE;
                     return;
                 }
                 trail.add(next);
-                nextTick += 13 + trail.size() * 8;
+                height.deposited(next);
+                nextTick += height.stepTicks(trail.size());
             }
         }
 

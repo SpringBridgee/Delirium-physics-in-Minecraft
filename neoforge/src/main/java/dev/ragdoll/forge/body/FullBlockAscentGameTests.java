@@ -46,7 +46,8 @@ public class FullBlockAscentGameTests {
         climb(helper, EntityType.ZOMBIE, false);
     }
 
-    @GameTest(templateNamespace = "activeragdoll_hyw", template="walkway", timeoutTicks=320)
+    // Isolate the armed climb from projectile tests and other AI targets.
+    @GameTest(templateNamespace = "activeragdoll_hyw", template="walkway", timeoutTicks=320, batch="mercenary_ascent")
     public static void mercenaryClimbsThreeFullBlocks(GameTestHelper helper) {
         var type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.get(
                 net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("hundred_years_war", "tacz_mercenary"));
@@ -249,7 +250,11 @@ public class FullBlockAscentGameTests {
                 walking[0] = true;
                 var rig = BodyManager.ensure(mob, helper.getLevel()).body;
                 if (descending && mob.getDeltaMovement().y > .2) helper.fail("jumped descending stairs", mob);
-                if (rig.fallen()) helper.fail("rig fell at " + mob.position(), mob);
+                // Full-body keyframes own a guided jump. The native fallen flag is stale until
+                // balance resumes, so verify head clearance and hip tracking throughout the arc.
+                if (rig.navigationLanding()) {
+                    helper.assertTrue(rig.headMc()[1] - rig.hipsMc()[1] > .55 && Math.abs(rig.hipsMc()[1] - mob.getY() - rig.standingHipHeight()) < .20, "jump lost upright pose");
+                } else if (rig.fallen()) helper.fail("rig fell at " + mob.position(), mob);
             }
             else if (walking[0]) helper.fail("physical walking interrupted at " + mob.position() + ", damage=" + mob.getLastDamageSource()
                     + ", alive=" + mob.isAlive() + ", grounded=" + mob.onGround() + ", pathDone=" + mob.getNavigation().isDone(), mob);

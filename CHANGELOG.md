@@ -1,5 +1,54 @@
 # Changelog / 更新记录
 
+## NeoForge 1.21.1 v0.4.3
+
+[Download / 下载 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.3.jar) · [Installation / 安装说明](docs/install.md) · [SHA-256](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.3-neoforge-1.21.1/SHA256SUMS.txt)
+
+- Adult cows can lose their footing and recover. Humanoids choose from six get-up motions and can stagger through a light hit as they rise. Moving targets keep their arrow knockback.
+- Grab a limb with the gravity gun. Slash marks follow the swing, and wounds on the side or back of the head can leave trails down the shirt.
+- Preview the model from the pause menu. Tune Better Combat, Hundred Years War and TaCZ separately. Experimental melee contact is off by default.
+- Updated physics scheduling and pose synchronization. Replace the old JAR on every client and the server. Keep existing settings.
+
+- 成年牛也能失衡倒地、重新站起。人形生物根据倒姿选择六段起身动作之一，起身时受到轻击可以踉跄稳住。修复移动中箭后突然回到原位的问题。
+- 重力枪可抓住准星所指的肢体。挥砍会留下有方向的伤痕，侧头和后脑的血迹能顺着肩颈流到衣服上。
+- 暂停菜单新增模型预览和分类设置。Better Combat、《百年战争》和 TaCZ 可分别调整，实验性近战接触判定默认关闭。
+- 优化物理任务调度和姿态同步。升级时保留配置，同步更换服务端和所有客户端的 JAR。
+
+Better Mob Combat 1.3.4 conflicts with Hundred Years War 0.8.1r-fix2 on this loader. Use Better Combat 2.4.0 without Better Mob Combat in that setup.
+
+此版本中，《百年战争》0.8.1r-fix2 与 Better Mob Combat 1.3.4 同时安装会导致启动失败。使用该版《百年战争》时可搭配 Better Combat 2.4.0，请移除 Better Mob Combat 1.3.4。
+
+### Development history / 开发记录
+
+### NeoForge 1.21.1 v0.4.2.8
+
+- Adds physical adult cows, limb-specific gravity gun handling, six CMU get-up motions, interrupted recovery, stagger steps and injury reactions. Moving arrow targets retain their physical displacement.
+- Adds directional slash marks and head-to-shirt trails, a live preview and separate settings for Better Combat, TaCZ and Hundred Years War. Physical melee is opt-in. Physical drops default to touch pickup on new configurations. Manual mode only intercepts simulated items.
+- Updates the bundled SDK, pose interpolation and NeoForge payloads. Use the same build on the server and clients. Existing configurations are preserved.
+
+- 加入成年牛物理、重力枪按部位抓取、六段动捕起身、起身受击迈步和重伤反应。移动中箭后保留物理位移。
+- 支持按挥砍方向生成身体划痕，头部伤口可沿衣领和肩膀流到衣服。设置界面提供模型预览和各联动模组的独立开关，物理近战默认关闭。新配置默认接触拾取，手动模式只接管已参与物理模拟的物品。
+- 更新内置 SDK、姿态插值和 NeoForge 网络消息。请同步更新服务端与客户端，保留已有配置。
+
+### NeoForge 1.21.1 v0.4.2
+
+- A damaged suspended pose now falls back to a fresh stance while keeping limb loss. Expired hand injuries no longer make a later elbow graze drop the weapon. A physical item crossing a simulation region advances once per tick in either direction.
+- Multiple wounds from the same shot or impact share one mark update. Rendering reuses limb poses within a draw and skips invisible skin marks. Dedicated servers choose item collision shapes independently of player resource packs. Update the server and clients together.
+
+- 损坏的临时姿态会自动重建，保留已有断肢。过期的手腕伤不再导致之后的轻微肘击缴械。物理掉落物双向跨区时每刻只步进一次。
+- 同一批枪击或撞击产生的多处伤口只同步一次。绘制时复用肢体姿态，跳过完全透明的皮肤血迹。专用服务器统一决定掉落物碰撞形状。联机时请一同更新服务端和客户端。
+
+### NeoForge 1.21.1 v0.4.1.1
+
+- Supported humanoids now carry, aim and swim with TaCZ guns. With limb injuries enabled, a wrist or hand hit can disarm a rifle carrier. A pistol only requires the trigger hand. Hundred Years War soldiers keep their rifles level when they stop pursuing but continue aiming.
+- 受支持的人形生物持 TaCZ 枪械时会举枪瞄准，游泳时单手托枪。启用肢体受伤后，击伤手腕或手掌可让步枪脱手，手枪则需要击伤握枪手。《百年战争》士兵停追后继续瞄准时，枪口不再下压。
+
+- Pixel-style skin wounds use the 0.3.3 pattern and thin trails again, with 25% more base wound pixels on average. Continuous bleeding no longer paints overlapping wet patches on pixel-style skin. Armor, mist, splashes and ground and water effects retain their existing rendering.
+- New configurations use the shared PIXEL blood style, slim skeleton projectile hitboxes and right-click pickup. Explosions and severe impacts can sever limbs by default. Blades remain off. Existing settings are preserved.
+
+- 身体像素伤口恢复 0.3.3 的形状和细流痕，基础伤口格数平均增加 25%。持续出血时，皮肤不再反复叠加大片浸染。护甲、血雾、飞溅、地面和水面血迹的绘制逻辑保持不变。
+- 新配置默认使用共用的像素血迹风格、细骷髅弹射物判定箱和右键拾取。默认开启爆炸和剧烈撞击断肢，刀斧断肢仍关闭。保留已有设置。
+
 ## NeoForge 1.21.1 v0.4.1
 
 [NeoForge 1.21.1 JAR](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/download/v0.4.1-neoforge-1.21.1/active-ragdoll-neoforge-1.21.1-0.4.1.jar) · [Installation / 安装](docs/install.md) · [Forge 1.20.1](https://github.com/SpringBridgee/Delirium-physics-in-Minecraft/releases/tag/v0.4.1)

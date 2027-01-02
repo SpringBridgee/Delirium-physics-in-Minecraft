@@ -1,6 +1,7 @@
 package dev.ragdoll.forge.client;
 
 import dev.ragdoll.entity.PoseSource;
+import dev.ragdoll.forge.CompatOptions;
 import dev.ragdoll.forge.body.BodyManager;
 import dev.ragdoll.forge.body.CombatMotion;
 import dev.ragdoll.forge.body.CombatMotion.Action;
@@ -24,6 +25,7 @@ import org.joml.Vector3f;
 public final class CombatPose implements PoseSource {
     private static final float CLIP_WEIGHT = 0.65f;
     private final PoseSource physics;
+    final Action action;
     private final double[][] positions = new double[4][3];
     private final Quaternionf[] rotations = new Quaternionf[4];
 
@@ -35,8 +37,8 @@ public final class CombatPose implements PoseSource {
         }
 
         // Both the streamed pose and AnimationFrames already contain the solved gun arms.
-        if (dev.ragdoll.forge.body.HumanoidGun.holding(mob)
-                || tracked != null && dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) return physics;
+        if (CompatOptions.gunPoses() && (dev.ragdoll.forge.body.HumanoidGun.holding(mob)
+                || tracked != null && dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob))) return physics;
 
         int shotTicks=tracked==null?-1:tracked.shotAge;
         int swingStart=tracked==null?(entity.swinging?entity.tickCount-entity.swingTime:-1):tracked.swingStarted;
@@ -54,7 +56,7 @@ public final class CombatPose implements PoseSource {
         float progress;
         float weight;
         float shotAge = shotTicks + tickDelta;
-        if (dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
+        if (CompatOptions.gunPoses() && dev.ragdoll.forge.compat.HundredYearsWar.aimingGun(mob)) {
             hand = InteractionHand.MAIN_HAND;
             action = Action.CROSSBOW_HOLD;
             progress = weight = 1;
@@ -105,12 +107,12 @@ public final class CombatPose implements PoseSource {
         CombatMotion.Frame frame = CombatMotion.sample(action, progress, pitch, yaw);
         if (blendCarry) frame = CombatMotion.blend(CombatMotion.sample(carry, 0, pitch, yaw), frame, weight);
         return new CombatPose(physics, frame, leftMain, (blendCarry ? 1 : weight) * CLIP_WEIGHT,
-                tickDelta, chestPosition, chestRotation);
+                tickDelta, chestPosition, chestRotation, action);
     }
 
     static PoseSource attach(PoseSource physics, CombatMotion.Frame frame, boolean left, float weight) {
         double[] p=new double[3];Quaternionf q=new Quaternionf();physics.lerpPart(Skeleton.BODY,0,p,q);
-        return new CombatPose(physics,frame,left,weight,0,p,q);
+        return new CombatPose(physics,frame,left,weight,0,p,q,null);
     }
 
     private static Action carryAction(Mob mob, ItemStack stack) {
@@ -122,6 +124,13 @@ public final class CombatPose implements PoseSource {
         return stack.isEmpty() ? null : Action.CARRY;
     }
 
+    boolean ranged() {
+        return action != null && switch (action) {
+            case BOW, CROSSBOW_CHARGE, CROSSBOW_HOLD, BOW_RELEASE, RELEASE, RANGED_CARRY -> true;
+            default -> false;
+        };
+    }
+
     private static boolean isRanged(ItemStack stack) {
         return stack.getItem() instanceof BowItem || stack.getItem() instanceof CrossbowItem;
     }
@@ -129,11 +138,14 @@ public final class CombatPose implements PoseSource {
     private static Action meleeAction(LivingEntity entity, ItemStack stack) {
         if (stack.isEmpty()) return entity instanceof Zombie ? Action.ZOMBIE_UNARMED : Action.UNARMED;
         if (stack.getItem() instanceof AxeItem) return Action.AXE;
+        if (stack.getItem() instanceof net.minecraft.world.item.TridentItem
+                && dev.ragdoll.forge.AnimationOptions.meleeContact()) return Action.SWORD;
         return stack.getItem() instanceof SwordItem ? Action.SWORD : null;
     }
 
     CombatPose(PoseSource physics, CombatMotion.Frame frame, boolean leftMain, float weight, float tickDelta,
-                       double[] chestPosition, Quaternionf chestRotation) {
+                       double[] chestPosition, Quaternionf chestRotation, Action action) {
+        this.action = action;
         this.physics = physics;
         placeArm(Skeleton.R_UARM, leftMain ? frame.support() : frame.main(), 1, weight, tickDelta, chestPosition, chestRotation);
         placeArm(Skeleton.L_UARM, leftMain ? frame.main() : frame.support(), -1, weight, tickDelta, chestPosition, chestRotation);

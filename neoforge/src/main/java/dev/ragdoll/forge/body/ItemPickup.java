@@ -15,8 +15,17 @@ public final class ItemPickup {
     private record Request(ItemEntity item, Player player) {}
     private static final ThreadLocal<Request> MANUAL_PICKUP = new ThreadLocal<>();
 
+    // Enabling physics does not guarantee a body exists. Keep vanilla pickup while
+    // waiting for initialization, after a scope change, or if the solver is unavailable.
+    static ItemPhysics.State pickupBody(ItemEntity item) {
+        if (!ItemPhysics.enabled(item)) return null;
+        ItemPhysics.State state = ItemPhysics.state(item);
+        return state != null && state.active() && state.shape() != null ? state : null;
+    }
+
     public static boolean blockAutomatic(ItemEntity item, Player player) {
-        if (!CorpseEquipmentOptions.rightClickPickup() || !(player instanceof ServerPlayer server)) return false;
+        if (!CorpseEquipmentOptions.rightClickPickup() || !(player instanceof ServerPlayer server)
+                || pickupBody(item) == null) return false;
         Request manual = MANUAL_PICKUP.get();
         if (manual != null && manual.item == item && manual.player == player) return false;
         return server.connection != null && server.connection.getConnection().channel() != null
@@ -46,20 +55,9 @@ public final class ItemPickup {
         ItemEntity selected = null;
         for (ItemEntity item : player.level().getEntitiesOfClass(ItemEntity.class, new AABB(eye, target).inflate(.08),
                 candidate -> candidate.isAlive() && !candidate.hasPickUpDelay())) {
-            AABB bounds = item.getBoundingBox();
-            ItemPhysics.State physics = ItemPhysics.enabled(item) ? ItemPhysics.state(item) : null;
-            if (physics != null && physics.shape() != null) {
-                double time = physics.rayTime(item, eye, target);
-                if (time < closest) {
-                    selected = item;
-                    closest = time;
-                }
-                continue;
-            }
-            if (bounds.contains(eye)) return item;
-            var hit = bounds.clip(eye, target);
-            if (hit.isEmpty()) continue;
-            double time = Math.sqrt(eye.distanceToSqr(hit.get()) / eye.distanceToSqr(target));
+            ItemPhysics.State physics = pickupBody(item);
+            if (physics == null) continue;
+            double time = physics.rayTime(item, eye, target);
             if (time < closest) {
                 selected = item;
                 closest = time;

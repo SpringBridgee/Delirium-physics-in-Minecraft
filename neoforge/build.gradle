@@ -10,7 +10,7 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 def gameTestDir = file(findProperty('gameTestDirectory') ?: 'run-test')
 def persistenceStage = findProperty('persistenceAcceptance')
-def testNamespaces = findProperty('gameTestNamespaces') ?: 'activeragdoll'
+def testNamespaces = findProperty('gameTestNamespaces') ?: 'activeragdoll,activeragdoll_equipment,activeragdoll_swimming,activeragdoll_bloodflow,activeragdoll_animation,activeragdoll_recovery,activeragdoll_ascent,activeragdoll_leads,activeragdoll_cleanup,activeragdoll_duel'
 
 neoForge {
     version = project.neo_version
@@ -18,7 +18,7 @@ neoForge {
     runs {
         client {
             client()
-            gameDirectory = file('run')
+            gameDirectory = file(findProperty('clientDirectory') ?: 'run')
         }
         if (persistenceStage) {
             server {
@@ -68,10 +68,11 @@ dependencies {
 }
 
 processResources {
+    from('../src/main/resources') { include 'data/activeragdoll/motion/getup.cmu' }
     from('src/main/resources/data/activeragdoll/structure/walkway.nbt') { into 'data/activeragdoll_recovery/structure' }
     from('src/main/resources/data/activeragdoll/structure/cliff.nbt') { into 'data/activeragdoll_equipment/structure' }
     // Explicit namespaces keep optional mod integrations out of the base test count.
-    ['activeragdoll_tacz', 'activeragdoll_hyw'].each { namespace ->
+    ['activeragdoll_tacz', 'activeragdoll_hyw', 'activeragdoll_duel', 'activeragdoll_bc', 'activeragdoll_hyw_bc'].each { namespace ->
         from('src/main/resources/data/activeragdoll/structure') {
             include 'empty5x5.nbt', 'walkway.nbt'
             into 'data/' + namespace + '/structure'
@@ -92,6 +93,35 @@ tasks.withType(JavaCompile).configureEach {
     options.compilerArgs += ['-Xmaxerrs', '1000']
 }
 test { useJUnitPlatform() }
+
+// Keep shared tests out of the shipped mod. The core compiles with no platform types.
+def coreIsolation = tasks.register('verifyCoreIsolation', JavaCompile) {
+    group = 'verification'
+    source sourceSets.main.java.matching { exclude 'dev/ragdoll/forge/**' }
+    classpath = sourceSets.main.compileClasspath.filter { it.name ==~ /(joml|jna|slf4j-api)-[0-9].*\.jar/ }
+    destinationDirectory = layout.buildDirectory.dir('verification/core')
+    options.annotationProcessorPath = files()
+    options.compilerArgs.add('-proc:none')
+}
+tasks.named('check') { dependsOn coreIsolation }
+
+def sharedTestDir = file('../src/test/java/dev/ragdoll/nm')
+sourceSets.test.java.srcDir sharedTestDir
+sourceSets.test.java.exclude 'BundledConfigTest.java'
+def sharedTests = fileTree(sharedTestDir).matching { include '**/*Test.java' }.files.collect {
+    'dev/ragdoll/nm/' + (it.name - '.java') + '*.class'
+}
+test { exclude sharedTests }
+tasks.register('verifyPhysics', Test) {
+    group = 'verification'
+    description = 'Run the shared physics suite with the bundled Windows x64 SDK.'
+    dependsOn testClasses, coreIsolation
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    include sharedTests
+    environment 'ACTIVERAGDOLL_CONFIG', layout.buildDirectory.dir('physics-test/config').get().asFile.absolutePath
+}
 jar {
     manifest.attributes('Implementation-Title': project.name, 'Implementation-Version': project.version)
     exclude 'dev/ragdoll/forge/test/**', 'dev/ragdoll/forge/**/*GameTest*.class'

@@ -94,6 +94,8 @@ public final class ItemPhysics {
     private static final Shape LONG_GUN = new Shape(.32f, 1.23f, .26f, 5.0f, RIFLE_PARTS);
     private static final ResourceLocation TACZ_GUN = ResourceLocation.fromNamespaceAndPath("tacz", "modern_kinetic_gun");
 
+    // Only the integrated server and its own renderer share this bounded cache.
+    // Dedicated servers use canonical shapes regardless of connected players' resource packs.
     private static final int MAX_PROFILES = 256;
     private static final Map<String, Shape> PROFILES = Collections.synchronizedMap(new LinkedHashMap<>(64, .75f, true) {
         @Override
@@ -126,7 +128,11 @@ public final class ItemPhysics {
         return base.length() <= 160 ? base : base.substring(0, 160);
     }
 
-    public static void registerShapeProfile(String key, float x, float y, float z, List<Part> parts) {
+    public static boolean hasLocalProfile(String key) {
+        return PROFILES.get(key) != null;
+    }
+
+    public static void registerLocalProfile(String key, float x, float y, float z, List<Part> parts) {
         if (key == null || key.isEmpty() || key.length() > 160 || parts == null || parts.isEmpty() || parts.size() > 10) return;
         if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)) return;
         float cx = Mth.clamp(x, .04f, 1.8f);
@@ -170,7 +176,8 @@ public final class ItemPhysics {
     static Shape shape(ItemEntity item) {
         var stack = item.getItem();
         Shape fallback = defaultShape(stack);
-        Shape profile = PROFILES.get(shapeKey(stack));
+        boolean dedicated = item.level() instanceof ServerLevel level && level.getServer().isDedicatedServer();
+        Shape profile = dedicated || PROFILES.isEmpty() ? null : PROFILES.get(shapeKey(stack));
         Shape base = profile == null ? fallback : new Shape(profile.x(), profile.y(), profile.z(), fallback.mass(), profile.parts());
         return item instanceof DroppedWeaponEntity drop ? base.scaled(drop.handScale()) : base;
     }

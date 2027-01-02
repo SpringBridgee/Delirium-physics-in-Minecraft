@@ -15,7 +15,8 @@ public enum ImpactMaterial {
     }
 
     public static boolean skeletonModel(Entity entity) {
-        return entity instanceof AbstractSkeleton || entity instanceof RagdollEntity corpse && corpse.skeletonSkin();
+        if (entity instanceof RagdollEntity corpse) return corpse.skeletonSkin();
+        return entity instanceof AbstractSkeleton || HostTypes.appearanceType(entity) == EntityType.SKELETON;
     }
 
     public static ImpactMaterial of(Entity entity) {

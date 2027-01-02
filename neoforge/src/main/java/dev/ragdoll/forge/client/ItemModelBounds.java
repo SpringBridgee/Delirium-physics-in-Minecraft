@@ -3,7 +3,6 @@ package dev.ragdoll.forge.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.ragdoll.forge.body.ItemPhysics;
-import dev.ragdoll.forge.net.Net;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -23,10 +22,8 @@ import org.joml.Vector3f;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
 
@@ -34,7 +31,6 @@ import java.util.function.BiConsumer;
 final class ItemModelBounds {
     private ItemModelBounds() {}
     private static final WeakHashMap<ItemEntity, Measurement> CACHE = new WeakHashMap<>();
-    private static final Set<String> REPORTED_PROFILES = new HashSet<>();
 
     private record Measurement(BakedModel model, ItemStack stack, boolean left, boolean highDetail,
                                float cx, float cy, float cz, boolean valid) {}
@@ -45,7 +41,7 @@ final class ItemModelBounds {
 
     static void clear() {
         CACHE.clear();
-        REPORTED_PROFILES.clear();
+        ItemPhysics.clearProfiles();
     }
 
     static void align(ItemEntity entity, BakedModel model, float handScale,
@@ -82,16 +78,17 @@ final class ItemModelBounds {
         float cx = (collector.minX + collector.maxX) * .5f;
         float cy = (collector.minY + collector.maxY) * .5f;
         float cz = (collector.minZ + collector.maxZ) * .5f;
-        if (highDetail) {
-            reportProfileIfComplex(stack, handScale, gun, collector, cx, cy, cz);
+        if (highDetail && Minecraft.getInstance().getSingleplayerServer() != null) {
+            cacheLocalProfile(stack, handScale, gun, collector, cx, cy, cz);
         }
         return new Measurement(model, stack.copy(), left, highDetail, cx, cy, cz, true);
     }
 
-    private static void reportProfileIfComplex(ItemStack stack, float handScale, boolean gun,
+    private static void cacheLocalProfile(ItemStack stack, float handScale, boolean gun,
                                                BoundsCollector collector, float cx, float cy, float cz) {
         String key = ItemPhysics.shapeKey(stack);
-        if (REPORTED_PROFILES.contains(key)) return;
+        // Consult the same LRU as the solver so a later measurement can refill evicted entries.
+        if (ItemPhysics.hasLocalProfile(key)) return;
         float scale = Math.max(.2f, handScale);
         float sizeX = Math.max(.04f, (collector.maxX - collector.minX) / scale);
         float sizeY = Math.max(.04f, (collector.maxY - collector.minY) / scale);
@@ -108,12 +105,7 @@ final class ItemModelBounds {
         } else {
             parts = extractCompoundParts(collector.samples, cx, cy, cz, scale, sizeX, sizeY, sizeZ);
         }
-        REPORTED_PROFILES.add(key);
-        ItemPhysics.registerShapeProfile(key, sizeX, sizeY, sizeZ, parts);
-        var conn = Minecraft.getInstance().getConnection();
-        if (conn != null && conn.hasChannel(Net.ItemShapeProfile.TYPE)) {
-            Net.toServer(new Net.ItemShapeProfile(key, sizeX, sizeY, sizeZ, parts));
-        }
+        ItemPhysics.registerLocalProfile(key, sizeX, sizeY, sizeZ, parts);
     }
 
     static List<ItemPhysics.Part> extractCompoundParts(List<float[]> samples, float cx, float cy, float cz,

@@ -17,7 +17,7 @@ public final class RagdollOptions {
         builder.push("projectiles");
         SKELETON_HITBOX = builder
                 .comment("Skeleton projectile hitboxes: HUMANOID uses the standard limb width, SLIM uses the skin width.")
-                .defineEnum("skeletonHitbox", SkeletonHitbox.HUMANOID);
+                .defineEnum("skeletonHitbox", SkeletonHitbox.SLIM);
         builder.pop();
         builder.push("physics");
         SIMULATION_DISTANCE = builder
@@ -53,7 +53,7 @@ public final class RagdollOptions {
     }
 
     public static SkeletonHitbox skeletonHitbox() {
-        return SPEC.isLoaded() ? SKELETON_HITBOX.get() : SkeletonHitbox.HUMANOID;
+        return SPEC.isLoaded() ? SKELETON_HITBOX.get() : SkeletonHitbox.SLIM;
     }
 
     public static void saveSkeletonHitbox(SkeletonHitbox value) {

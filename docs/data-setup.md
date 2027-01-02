@@ -2,15 +2,15 @@
 
 ## Standalone
 
-The public NeoForge 0.4.1 JAR includes the Windows x64 SDK from 0.4.0. On startup the mod verifies the cached DLL at `config/activeragdoll/natives/<SHA-256>/delirium_physics.dll` and extracts it from the JAR offline if missing or damaged. This build ignores `library=` and leaves a manually installed DLL untouched.
+The public NeoForge 0.4.3 JAR includes the Windows x64 SDK with the cow controller. On startup the mod verifies the cached DLL at `config/activeragdoll/natives/<SHA-256>/delirium_physics.dll` and extracts it from the JAR offline if missing or damaged. This build ignores `library=` and leaves a manually installed DLL untouched.
 
-Fresh installations use [open stand-ins](../native-patches/standalone/README.md) and the built-in get-up keyframes in `McRig`. This profile reads no game files. The mod can recreate its local `tune-standalone-v1.txt` balance cache.
+Fresh installations use [open stand-ins](../native-patches/standalone/README.md) and six bundled CMU get-up motions. This profile reads no game files. The mod can recreate its local `tune-standalone-v1.txt` balance cache.
 
 [Installation and upgrades](install.md) explains how to switch between `profile=auto`, `profile=standalone` and `profile=gta`. By default, a complete local export takes priority. The SDK stores one profile per process. Restart to switch.
 
 ## Optional local profile
 
-Local data is optional on NeoForge 0.4.1 and Forge 0.4.0–0.4.1. Fabric 0.3.1 and Forge 0.3.x require a local export. Keep every game-derived file on your computer. Never commit it, put it in a public JAR, share it with a server or include it in a bug report.
+Local data is optional on NeoForge 0.4.1+ and Forge 0.4.0+. Fabric 0.3.1 and Forge 0.3.x require a local export. Keep every game-derived file on your computer. Never commit it, put it in a public JAR, share it with a server or include it in a bug report.
 
 Paths below are relative to the folder selected by `nm=` in [activeragdoll.properties](activeragdoll.properties.example). The default folder is `config/activeragdoll/nm`. The singleplayer command writes a new `nm-export-…` folder and updates the setting automatically.
 
@@ -28,7 +28,7 @@ The local profile keeps its balance cache in `config/activeragdoll/tune.txt`. Th
 
 For a supported PC copy (Steam 1.2.0.59 or 1.0.8.0), the [singleplayer command](install.md#optional-local-data) is the simplest optional setup. A manual installation can use the [Delirium Playroom](https://github.com/PVCPC/delirium-physics/releases) matching the SDK.
 
-1. [Install your version](install.md). The public NeoForge 0.4.1 JAR supplies its own engine. Forge 0.4.0 and earlier releases need their corresponding external DLL. In the Playroom directory, point the exporter at your own directory containing `GTAIV.exe`.
+1. [Install your version](install.md). The public NeoForge 0.4.3 JAR supplies its own engine. Forge 0.4.0 and earlier releases need their corresponding external DLL. In the Playroom directory, point the exporter at your own directory containing `GTAIV.exe`.
 
    ```text
    delirium-room --game "C:\Games\GTAIV" --export mod-files

@@ -37,7 +37,15 @@ public final class LimbInjuries {
                 || part < Skeleton.R_UARM || part > Skeleton.L_SHIN || !(damage > 0)) return;
         String key = KEYS[(part - Skeleton.R_UARM) / 2];
         long now = mob.level().getGameTime();
-        long previous = Math.max(now, mob.getPersistentData().getLong(key));
+        long expiry = mob.getPersistentData().getLong(key);
+        // This can be the first hit after unloading. Expire the previous grip failure
+        // before extending the arm injury, even if no update ran between the wounds.
+        if (part <= Skeleton.L_LARM && expiry <= now) {
+            int bit = 1 << ((part - Skeleton.R_UARM) / 2);
+            int failed = mob.getPersistentData().getInt(FAILED);
+            if ((failed & bit) != 0) mob.getPersistentData().putInt(FAILED, failed & ~bit);
+        }
+        long previous = Math.max(now, expiry);
         long added = Math.round(RECOVERY * damage / Math.max(1, mob.getMaxHealth() * .35));
         // The distal three model pixels of the forearm cover the wrist and hand.
         // Fail the grip for the actual wound duration, without inflating damage or severity.
@@ -110,7 +118,27 @@ public final class LimbInjuries {
         if (CorpseEquipment.releasing(mob)) return active(mob);
         long now = mob.level().getGameTime();
         boolean enabled = AnimationOptions.LIMB_INJURIES.get();
-        // Capture before updating either arm. The injured support arm can be
+        var data = mob.getPersistentData();
+        boolean active = false;
+        for (int i = 0; i < KEYS.length; i++) {
+            long expiry = data.getLong(KEYS[i]);
+            long remaining = expiry - now;
+            double severity = enabled ? Math.min(1, Math.max(0, remaining) / (double) RECOVERY) : 0;
+            body.setLimbInjury(i, severity);
+            active |= severity > 0;
+            if (expiry != 0 && remaining <= 0) data.remove(KEYS[i]);
+            if (i >= 2) continue;
+            int bit = 1 << i;
+            int failed = data.getInt(FAILED);
+            if (severity >= .95 && (failed & bit) == 0) data.putInt(FAILED, failed | bit);
+            // Disabling the feature suspends the wound. Its original expiry still
+            // applies if the player enables it again before the wrist heals.
+            else if (remaining <= 0 && (failed & bit) != 0) data.putInt(FAILED, failed & ~bit);
+        }
+        // No equipment or compatibility lookups for intact hands, including leg-only injuries.
+        if (!unusable(mob, false) && !unusable(mob, true)) return active;
+
+        // Capture before releasing either hand. The injured support arm can be
         // processed first, especially when the shooter is left-handed.
         HumanoidGun.Release release = null;
         if (HumanoidGun.holding(mob) && blocksHandUse(mob, InteractionHand.MAIN_HAND)) {
@@ -120,18 +148,7 @@ public final class LimbInjuries {
                 if (held != null) release = HumanoidGun.release(mob, held, Vec3.ZERO, 0);
             }
         }
-        boolean active = false;
-        for (int i = 0; i < KEYS.length; i++) {
-            long remaining = mob.getPersistentData().getLong(KEYS[i]) - now;
-            double severity = enabled ? Math.min(1, Math.max(0, remaining) / (double) RECOVERY) : 0;
-            body.setLimbInjury(i, severity);
-            active |= severity > 0;
-            if (remaining <= 0) mob.getPersistentData().remove(KEYS[i]);
-            if (i >= 2) continue;
-            int bit = 1 << i;
-            int failed = mob.getPersistentData().getInt(FAILED);
-            if (severity >= .95) mob.getPersistentData().putInt(FAILED, failed | bit);
-            else if (severity == 0 && (failed & bit) != 0) mob.getPersistentData().putInt(FAILED, failed & ~bit);
+        for (int i = 0; i < 2; i++) {
             boolean left = i == 1;
             var hand = left == (mob.getMainArm() == HumanoidArm.LEFT) ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
             ItemStack held = mob.getItemInHand(hand);
